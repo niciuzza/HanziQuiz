@@ -5,6 +5,9 @@
 const params = new URLSearchParams(self.location.search);
 const VERSION = params.get('v') || 'dev';
 const CACHE_NAME = `hanziquiz-${VERSION}`;
+// Keep cached Google Fonts subsets across app version bumps so megabytes of CJK font slices
+// don't have to be re-downloaded on every deploy.
+const FONT_CACHE = 'hanziquiz-fonts-v1';
 
 const CORE_ASSETS = [
   './',
@@ -29,13 +32,18 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== FONT_CACHE)
+          .map((k) => caches.delete(k))
+      )
     )
   );
   self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
   // this app's own files: network-first, so a new deploy is picked up on the very next online
@@ -46,30 +54,40 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          if (response && response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
           return response;
         })
-        .catch(() => caches.match(event.request))
+        .catch(() =>
+          caches.match(event.request).then((hit) =>
+            hit || (event.request.mode === 'navigate' ? caches.match('./index.html') : undefined)
+          )
+        )
     );
     return;
   }
 
   // Google Fonts: not precached in full (the CJK font family alone is many MB across its
-  // per-character-range subset files), but cache-first for whatever gets requested during
-  // normal use, so characters already seen keep rendering in the custom font offline too —
-  // anything never seen falls back to the system font (see style.css's font-family stacks),
-  // which is a fine degradation, not a broken app
+  // per-character-range subset files), but cache-first in a separate persistent cache for
+  // whatever gets requested during normal use, so characters already seen keep rendering in
+  // the custom font offline too — anything never seen falls back to the system font
   if (url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com') {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request).then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-          return response;
-        });
-      })
+      caches.open(FONT_CACHE).then((cache) =>
+        cache.match(event.request).then((cached) => {
+          if (cached) return cached;
+          return fetch(event.request)
+            .then((response) => {
+              if (response && (response.ok || response.type === 'opaque')) {
+                cache.put(event.request, response.clone());
+              }
+              return response;
+            })
+            .catch(() => new Response('', { status: 504 }));
+        })
+      )
     );
   }
 });

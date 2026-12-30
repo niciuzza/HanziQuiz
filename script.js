@@ -20,12 +20,17 @@ const APP_BUILD = (() => {
   } catch (e) { return '?'; }
 })();
 const BUILTIN_LISTS = { HSK1: FULL_HSK1, HSK2: FULL_HSK2, HSK3: FULL_HSK3, HSK4: FULL_HSK4, HSK5: FULL_HSK5, HSK6: FULL_HSK6, ES1: FULL_ES1, ES2: FULL_ES2 };
+const ESC_HTML_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+function escapeHTML(str){
+  return String(str == null ? '' : str).replace(/[&<>"']/g, ch => ESC_HTML_MAP[ch]);
+}
 
 /* ---------- stroke-order animation (HanziWriter, loaded lazily from a CDN) ---------- */
 // Not a static <script> tag in index.html — loaded on demand only when the feature is first
 // used (Word Detail's "Show stroke order" button, or a Writing-mode flashcard reveal), so
 // users who never touch it pay no load cost, and a failure (offline, CDN down) is scoped to
 // just that moment rather than the whole app's boot sequence.
+const IS_HANZI = /[一-鿿]/;
 let hanziWriterLoadPromise = null;
 function loadHanziWriter(){
   if (window.HanziWriter) return Promise.resolve(true);
@@ -34,7 +39,9 @@ function loadHanziWriter(){
     const script = document.createElement('script');
     script.src = 'https://cdn.jsdelivr.net/npm/hanzi-writer@3/dist/hanzi-writer.min.js';
     script.onload = () => resolve(true);
-    script.onerror = () => resolve(false); // offline/CDN down — never rejects, caller just checks the boolean
+    // offline/CDN down — clear the cached promise and failed tag so a later attempt after
+    // coming back online can retry instead of staying stuck at false for the whole session
+    script.onerror = () => { hanziWriterLoadPromise = null; script.remove(); resolve(false); };
     document.head.appendChild(script);
   });
   return hanziWriterLoadPromise;
@@ -88,33 +95,43 @@ function renderStrokeAnimation(container, w, onDone){
       pair.appendChild(pinyinEl);
       rowEl.appendChild(pair);
       const entry = { writer: null, failed: false };
-      try {
-        entry.writer = HanziWriter.create(box, ch, {
-          width: 90, height: 90, padding: 5,
-          strokeColor, radicalColor: highlightColor, outlineColor,
-          strokeAnimationSpeed: strokeAnimSpeed, delayBetweenStrokes: 300, strokeFadeDuration: 200,
-          showOutline: true,
-          onLoadCharDataError: () => { box.classList.add('stroke-anim-missing'); entry.failed = true; },
-        });
-      } catch (e) { box.classList.add('stroke-anim-missing'); entry.failed = true; }
+      if (!IS_HANZI.test(ch)) {
+        // punctuation / Latin letters (e.g. T恤, 法(国), ……的时候) have no stroke data — render
+        // as static text rather than firing a guaranteed 404 against the CDN
+        box.classList.add('stroke-anim-static');
+        box.textContent = ch;
+        entry.failed = true;
+      } else {
+        try {
+          entry.writer = HanziWriter.create(box, ch, {
+            width: 90, height: 90, padding: 5,
+            strokeColor, radicalColor: highlightColor, outlineColor,
+            strokeAnimationSpeed: strokeAnimSpeed, delayBetweenStrokes: 300, strokeFadeDuration: 200,
+            showOutline: true,
+            onLoadCharDataError: () => { box.classList.add('stroke-anim-missing'); entry.failed = true; },
+          });
+        } catch (e) { box.classList.add('stroke-anim-missing'); entry.failed = true; }
+      }
       return entry;
     });
     const meaningEl = document.createElement('p');
     meaningEl.className = 'stroke-anim-meaning';
     meaningEl.textContent = w.m;
     container.appendChild(meaningEl);
+    const hasAnimatable = entries.some(e => e.writer && !e.failed);
     // plays entries[i] to completion, then entries[i+1], and so on; a char whose data failed
     // to load is skipped rather than animated (never fires, would otherwise stall the sequence
     // forever); once every character has played, pause and restart from the first
     function playFrom(i){
       if (container._hwToken !== myToken) return; // this container got reused for a different word — stop
+      if (!entries.some(e => e.writer && !e.failed)) return; // avoid tight infinite loop if all chars failed
       if (i >= entries.length) { setTimeout(() => playFrom(0), 1500); return; }
       const entry = entries[i];
       if (!entry.writer || entry.failed) { playFrom(i + 1); return; }
       entry.writer.animateCharacter({ onComplete: () => playFrom(i + 1) });
     }
-    playFrom(0);
-    if (onDone) onDone(true);
+    if (hasAnimatable) playFrom(0);
+    if (onDone) onDone(hasAnimatable);
   });
 }
 // The writing test itself: instead of demoing the strokes, every character's box becomes a
@@ -167,8 +184,8 @@ try { if (localStorage.getItem(WRITING_INPUT_KEY) === 'type') writingInputMode =
 let writingZoomOnClose = null;
 let writingZoomState = null;
 
-function openWritingZoom(ch, syllable, meaning, onMistake, onComplete){
-  writingZoomState = { ch, syllable: syllable || '', meaning: meaning || '', onMistake, onComplete };
+function openWritingZoom(ch, syllable, meaning, onMistake, onComplete, onError){
+  writingZoomState = { ch, syllable: syllable || '', meaning: meaning || '', onMistake, onComplete, onError };
   document.getElementById('writingZoom').classList.remove('hidden');
   renderWritingZoom();
 }
@@ -198,8 +215,9 @@ function renderWritingZoom(){
       radicalColor: style.getPropertyValue('--accent-solid').trim() || '#4f46e5',
       outlineColor: style.getPropertyValue('--border').trim() || '#e2e8f0',
       drawingColor: style.getPropertyValue('--accent-solid').trim() || '#4f46e5',
+      onLoadCharDataError: () => { closeWritingZoom(); if (st.onError) st.onError(); },
     });
-  } catch (e) { closeWritingZoom(); return; }
+  } catch (e) { closeWritingZoom(); if (st.onError) st.onError(); return; }
   writingZoomOnClose = () => { try { writer.cancelQuiz(); } catch (e) {} };
   writer.quiz({
     onMistake: () => { if (st.onMistake) st.onMistake(); },
@@ -286,50 +304,90 @@ function renderStrokeQuiz(container, w, onWordDone, onReady){
       pinyinEl.textContent = chars.length === syllables.length ? syllables[i] : '';
       pair.appendChild(pinyinEl);
       rowEl.appendChild(pair);
-      const entry = { writer: null, box, ch };
-      try {
-        entry.writer = HanziWriter.create(box, ch, {
-          ...quizWriterOptions(size),
-          strokeColor, radicalColor: highlightColor, outlineColor, drawingColor: highlightColor,
-          onLoadCharDataError: () => { box.classList.add('stroke-anim-missing'); },
-        });
-      } catch (e) { box.classList.add('stroke-anim-missing'); }
+      const entry = { writer: null, box, ch, failed: false, index: i };
+      if (!IS_HANZI.test(ch)) {
+        // non-hanzi characters (punctuation, parentheses, Latin letters, 〇) cannot be stroke-quizzed;
+        // show punctuation/Latin scaffolding in place, but don't spoil Chinese numeral 〇 before reveal
+        box.classList.add('stroke-anim-static', 'stroke-quiz-static');
+        box.textContent = ch === '〇' ? '' : ch;
+        entry.failed = true;
+      } else {
+        try {
+          entry.writer = HanziWriter.create(box, ch, {
+            ...quizWriterOptions(size),
+            strokeColor, radicalColor: highlightColor, outlineColor, drawingColor: highlightColor,
+            onLoadCharDataError: () => {
+              if (container._hwToken !== myToken) return;
+              entry.failed = true;
+              entry.writer = null;
+              box.classList.add('stroke-anim-missing');
+              if (activeIndex === i) { deactivateEntry(entry); quizFrom(i + 1); }
+            },
+          });
+        } catch (e) { box.classList.add('stroke-anim-missing'); entry.failed = true; }
+      }
       return entry;
     });
     // drawing happens inside the flashcard, whose own click handler reveals the answer — swallow
-    // pointer events here so a drawn stroke never doubles as "tap the card to reveal"
-    ['pointerdown', 'mousedown', 'touchstart', 'click'].forEach((evt) => {
-      container.addEventListener(evt, (e) => e.stopPropagation());
-    });
+    // pointer events here once per container so listeners don't accumulate across cards
+    if (!container._quizEventsBound) {
+      container._quizEventsBound = true;
+      ['pointerdown', 'mousedown', 'touchstart', 'click'].forEach((evt) => {
+        container.addEventListener(evt, (e) => e.stopPropagation());
+      });
+    }
     let totalMistakes = 0;
+    let activeIndex = -1;
+    let quizzedCount = 0;
+    function deactivateEntry(entry){
+      entry.box.classList.remove('stroke-quiz-active');
+      entry.box.removeAttribute('role');
+      entry.box.removeAttribute('tabindex');
+      entry.box.onclick = null;
+      entry.box.onkeydown = null;
+    }
     // The boxes on the card are the answer sheet, not the writing surface: a card-sized box is
     // too small to draw a dozen strokes in with a fingertip, and a three or four character word
     // makes each one smaller still. Tapping the box the card is waiting on opens it full-size,
     // and the finished character drops back into the box on the card.
     function quizFrom(i){
       if (container._hwToken !== myToken) return; // container reused for another card — stop
-      if (i >= entries.length) { if (onWordDone) onWordDone(totalMistakes); return; }
+      if (i >= entries.length) {
+        activeIndex = -1;
+        if (quizzedCount > 0 && onWordDone) onWordDone(totalMistakes);
+        return;
+      }
       const entry = entries[i];
-      if (!entry.writer) { quizFrom(i + 1); return; } // this char's data failed — skip, don't stall
+      if (!entry.writer || entry.failed) { quizFrom(i + 1); return; } // skip non-hanzi or failed char
+      activeIndex = i;
       entry.box.classList.add('stroke-quiz-active');
       entry.box.setAttribute('role', 'button');
       entry.box.tabIndex = 0;
       const open = () => {
         openWritingZoom(entry.ch, syllables[i] || '', w.m, () => { totalMistakes++; }, () => {
           if (container._hwToken !== myToken) return; // card moved on while the overlay was up
+          quizzedCount++;
           entry.writer.showCharacter();
-          entry.box.classList.remove('stroke-quiz-active');
-          entry.box.removeAttribute('role');
-          entry.box.removeAttribute('tabindex');
-          entry.box.onclick = null;
+          deactivateEntry(entry);
+          quizFrom(i + 1);
+        }, () => {
+          if (container._hwToken !== myToken) return;
+          entry.failed = true;
+          entry.writer = null;
+          entry.box.classList.add('stroke-anim-missing');
+          deactivateEntry(entry);
           quizFrom(i + 1);
         });
       };
       entry.box.onclick = open;
       entry.box.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
     }
-    quizFrom(0);
-    if (onReady) onReady(true);
+    if (entries.some(e => e.writer && !e.failed)) {
+      quizFrom(0);
+      if (onReady) onReady(true);
+    } else {
+      if (onReady) onReady(false);
+    }
   });
 }
 // keeps every speed toggle in the app (Word Detail + flashcard) in sync, since strokeAnimSpeed
@@ -385,11 +443,11 @@ function buildCharBreakdown(ch){
   const roleOf = (p) => (hasRoles && p === entry.s) ? 'semantic' : (hasRoles && p === entry.f) ? 'phonetic' : '';
   // a piece only opens its family when there's a family to open (see hasComponentFamily)
   const chip = (p) => `<span class="cb-piece ${roleOf(p)}${hasComponentFamily(p) ? ' tappable' : ''}"`
-    + `${hasComponentFamily(p) ? ` data-piece="${p}" role="button" tabindex="0"` : ''}>${p}</span>`;
+    + `${hasComponentFamily(p) ? ` data-piece="${escapeHTML(p)}" role="button" tabindex="0"` : ''}>${escapeHTML(p)}</span>`;
   const box = document.createElement('div');
   box.className = 'char-breakdown-item';
 
-  let html = `<div class="cb-head"><span class="cb-char">${ch}</span>`;
+  let html = `<div class="cb-head"><span class="cb-char">${escapeHTML(ch)}</span>`;
   if (showPieces) {
     html += `<span class="cb-op">=</span>${pieces.map(chip).join('<span class="cb-op">+</span>')}`;
   }
@@ -402,12 +460,12 @@ function buildCharBreakdown(ch){
       const detail = [componentPinyin(p), componentGloss(p)].filter(Boolean).join(' · ');
       return `<div class="cb-part">${chip(p)}`
         + (label ? `<span class="cb-role ${role}">${label}</span>` : '')
-        + `<span class="cb-gloss">${detail || '—'}</span></div>`;
+        + `<span class="cb-gloss">${escapeHTML(detail) || '—'}</span></div>`;
     }).join('') + '</div>';
   }
   // labelled as a memory aid on purpose: the source mixes in folk explanations and sometimes
   // describes the simplified shape rather than the character's actual history
-  if (hint) html += `<p class="cb-hint"><span class="cb-hint-label">memory aid</span>${hint}</p>`;
+  if (hint) html += `<p class="cb-hint"><span class="cb-hint-label">memory aid</span>${escapeHTML(hint)}</p>`;
   box.innerHTML = html;
   box.querySelectorAll('.cb-piece.tappable').forEach(el => {
     const open = () => pushComponentFamily(el.dataset.piece);
@@ -487,14 +545,14 @@ function buildComponentUsage(piece, onOpen){
   const card = document.createElement('div');
   card.className = 'usage-card' + (onOpen ? ' tappable' : '');
   let html = '<div class="usage-head">'
-    + `<span class="cb-char">${piece}</span>`
+    + `<span class="cb-char">${escapeHTML(piece)}</span>`
     + `<span class="usage-count">in ${total} character${total === 1 ? '' : 's'}</span>`
     + (onOpen ? '<span class="usage-go">›</span>' : '')
     + '</div>';
   html += '<div class="usage-roles">' + COMPONENT_ROLES.filter(r => map[r.key].length).map(r =>
     `<div class="usage-role-row"><span class="cb-role ${r.cls}">${r.label}</span>`
     + `<span class="usage-chars">${map[r.key].map(ch =>
-        `<span class="usage-char" data-char="${ch}" role="button" tabindex="0">${ch}</span>`).join('')}</span></div>`
+        `<span class="usage-char" data-char="${escapeHTML(ch)}" role="button" tabindex="0">${escapeHTML(ch)}</span>`).join('')}</span></div>`
   ).join('') + '</div>';
   card.innerHTML = html;
   card.querySelectorAll('.usage-char').forEach(el => {
@@ -556,7 +614,7 @@ function wordsWithComponent(piece, pool){
 
 let words = []; // user's own custom words: { c, p, m, tags }
 let statsMap = {}; // key (c::m) -> { correct, wrong, dontknow }, covers built-in + custom words
-let score = 0, total = 0, streak = 0, lastWord = null;
+let score = 0, total = 0, streak = 0, lastWord = null, currentQuizWord = null;
 let activeTags = new Set();
 let activeTopics = new Set(); // Home's optional topic filter — union within topics, intersected with activeTags
 let detailWord = null; // word shown on the Word Detail screen
@@ -565,10 +623,15 @@ let listFilterTags = new Set();
 let listFilterTopics = new Set(); // Word Decks' own topic filter — independent of Home's activeTopics
 let overlapOnly = false;
 let chapterTaggedOnly = false;
+const WORD_LIST_PAGE_SIZE = 100;
+let wordListRenderLimit = WORD_LIST_PAGE_SIZE;
+let searchDebounceTimer = null;
 let wordListView = localStorage.getItem('hsk-vocab-word-list-view') || 'list'; // 'list' | 'grid'
 const UNSEEN_BONUS = 8; // weight multiplier for words never asked before (correct+wrong+dontknow === 0)
 let roundSize = 'all'; // 25|50|100|150|200|250|'all' — how many unique words make up the current round
 let roundKeys = null; // array of statKeys in the current round, or null if not yet rolled
+let roundDoneKeys = new Set(); // statKeys answered correctly in the current round (separate from lifetime statsMap)
+let roundMissedKeys = new Set(); // statKeys missed ("wrong" or "don't know") in the current round
 const ROUND_SIZES = [25, 50, 100, 150, 200, 250];
 let progressTags = new Set(); // Settings' progress-list filter; empty means "all lists"
 let darkMode = false;
@@ -890,6 +953,11 @@ function rateFlashcard(w, rating){
 }
 
 /* ---------- session (score/streak + which lists/round are active, so a reload resumes the game) ---------- */
+function clearRoundState(){
+  roundKeys = null;
+  roundDoneKeys = new Set();
+  roundMissedKeys = new Set();
+}
 function loadSession(){
   try {
     const raw = localStorage.getItem(SESSION_KEY);
@@ -902,21 +970,112 @@ function loadSession(){
     if (Array.isArray(s.activeTopics)) activeTopics = new Set(s.activeTopics);
     roundSize = s.roundSize || 'all';
     roundKeys = Array.isArray(s.roundKeys) ? s.roundKeys : null;
+    if (Array.isArray(s.roundDoneKeys)) {
+      roundDoneKeys = new Set(s.roundDoneKeys);
+    } else if (roundKeys) {
+      // backward compatibility for sessions saved before roundDoneKeys existed
+      roundDoneKeys = new Set(roundKeys.filter(k => statsMap[k] && statsMap[k].correct > 0));
+    }
+    roundMissedKeys = Array.isArray(s.roundMissedKeys) ? new Set(s.roundMissedKeys) : new Set();
   } catch (e) {}
 }
 function saveSession(){
   try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify({ score, total, streak, activeTags: [...activeTags], activeTopics: [...activeTopics], roundSize, roundKeys }));
+    localStorage.setItem(SESSION_KEY, JSON.stringify({
+      score, total, streak,
+      activeTags: [...activeTags],
+      activeTopics: [...activeTopics],
+      roundSize, roundKeys,
+      roundDoneKeys: [...roundDoneKeys],
+      roundMissedKeys: [...roundMissedKeys],
+    }));
+  } catch (e) {}
+}
+
+// One-time migration for data.js entries whose character or meaning text was cleaned up
+// (HTML entities decoded, homograph suffixes 1/2 removed). Runs idempotently on load so
+// existing learners keep their progress for those 17 entries.
+const RENAMED_STAT_KEYS = {
+  '不光::not only; not only&#8230; (but also)': '不光::not only; not only… (but also)',
+  '既::already, since; both &#8230; and &#8230;, as well as (used in the pattern 既&#8230;又/也&#8230;)': '既::already, since; both … and …, as well as (used in the pattern 既…又/也…)',
+  '就是::precisely, exactly (used for emphasis); only, merely, simply; even if, even (as in 就是&#8230;也&#8230;)': '就是::precisely, exactly (used for emphasis); only, merely, simply; even if, even (as in 就是…也…)',
+  '难道::could it be that&#8230;?': '难道::could it be that…?',
+  '称1::to call, to address': '称::to call, to address',
+  '称2::to weigh': '称::to weigh',
+  '面2::side, aspect, surface': '面::side, aspect, surface',
+  '批1::measure word for batches': '批::measure word for batches',
+  '批2::to criticize, to approve': '批::to criticize, to approve',
+  '副2::deputy, vice-': '副::deputy, vice-',
+  '局1::measure word for games, sets': '局::measure word for games, sets',
+  '局2::bureau, office, situation': '局::bureau, office, situation',
+  '料1::material': '料::material',
+  '料2::to guess, to anticipate': '料::to guess, to anticipate',
+  '露1::to expose, to reveal': '露::to expose, to reveal (literary)',
+  '则1::then, or; (auxiliary particle)': '则::then, or; (auxiliary particle)',
+  '支2::to support': '支::to support',
+};
+function migrateRenamedKeys(){
+  let statsChanged = false;
+  let srsChanged = false;
+  Object.entries(RENAMED_STAT_KEYS).forEach(([oldKey, newKey]) => {
+    if (statsMap[oldKey]) {
+      const oldS = statsMap[oldKey];
+      const cur = statsMap[newKey] || { correct: 0, wrong: 0, dontknow: 0, writeCorrect: 0, writeWrong: 0 };
+      statsMap[newKey] = {
+        correct: (cur.correct || 0) + (oldS.correct || 0),
+        wrong: (cur.wrong || 0) + (oldS.wrong || 0),
+        dontknow: (cur.dontknow || 0) + (oldS.dontknow || 0),
+        writeCorrect: (cur.writeCorrect || 0) + (oldS.writeCorrect || 0),
+        writeWrong: (cur.writeWrong || 0) + (oldS.writeWrong || 0),
+      };
+      delete statsMap[oldKey];
+      statsChanged = true;
+    }
+    if (srsMap[oldKey]) {
+      if (!srsMap[newKey] || (srsMap[oldKey].lastRatedAt || 0) > (srsMap[newKey].lastRatedAt || 0)) {
+        srsMap[newKey] = srsMap[oldKey];
+      }
+      delete srsMap[oldKey];
+      srsChanged = true;
+    }
+  });
+  if (statsChanged) saveStats();
+  if (srsChanged) saveSrs();
+
+  let sessionChanged = false;
+  const remapKey = (k) => {
+    if (RENAMED_STAT_KEYS[k]) { sessionChanged = true; return RENAMED_STAT_KEYS[k]; }
+    return k;
+  };
+  if (Array.isArray(roundKeys)) roundKeys = [...new Set(roundKeys.map(remapKey))];
+  if (roundDoneKeys.size) roundDoneKeys = new Set([...roundDoneKeys].map(remapKey));
+  if (roundMissedKeys.size) roundMissedKeys = new Set([...roundMissedKeys].map(remapKey));
+  if (sessionChanged) saveSession();
+
+  try {
+    const raw = localStorage.getItem(FLASHCARD_SESSION_KEY);
+    if (raw) {
+      const fs = JSON.parse(raw);
+      if (Array.isArray(fs.poolKeys) && fs.poolKeys.some(k => RENAMED_STAT_KEYS[k])) {
+        fs.poolKeys = fs.poolKeys.map(k => RENAMED_STAT_KEYS[k] || k);
+        localStorage.setItem(FLASHCARD_SESSION_KEY, JSON.stringify(fs));
+      }
+    }
   } catch (e) {}
 }
 
 /* ---------- combined pool: built-in lists + user's custom words ---------- */
-function combinedPool(){
+// Merging all 8 built-in lists (6,445 rows) + custom words is invariant except when custom
+// `words` changes, so cache the merged base entries once and only attach live stats/SRS on read.
+let basePoolCache = null;
+function invalidateBasePool(){ basePoolCache = null; }
+function basePool(){
+  if (basePoolCache) return basePoolCache;
   const map = new Map();
   Object.entries(BUILTIN_LISTS).forEach(([tag, list]) => {
     list.forEach(([c, p, m, pos, topic, chapter]) => {
       const k = statKey(c, m);
-      if (!map.has(k)) map.set(k, { c, p, m, tags: new Set(), pos: pos || null, topic: topic || null, chapters: {} });
+      if (!map.has(k)) map.set(k, { key: k, c, p, m, tags: new Set(), pos: pos || null, topic: topic || null, chapters: {} });
       // a word can be shared across lists (e.g. HSK1 and ES1 both teaching 八), each with its
       // own book's own lesson order — a single word can genuinely have a different chapter
       // number per list, so chapters is keyed by list tag rather than one shared value
@@ -926,12 +1085,26 @@ function combinedPool(){
   });
   words.forEach(w => {
     const k = statKey(w.c, w.m);
-    if (!map.has(k)) map.set(k, { c: w.c, p: w.p, m: w.m, tags: new Set(), pos: w.pos || null, topic: w.topic || null, chapters: {} });
+    if (!map.has(k)) map.set(k, { key: k, c: w.c, p: w.p, m: w.m, tags: new Set(), pos: w.pos || null, topic: w.topic || null, chapters: {} });
     w.tags.forEach(t => map.get(k).tags.add(t));
   });
-  return [...map.values()].map(w => {
+  basePoolCache = [...map.values()].map(w => ({
+    key: w.key, c: w.c, p: w.p, m: w.m,
+    tags: [...w.tags], pos: w.pos, topic: w.topic, chapters: w.chapters,
+    pDetoned: detone(w.p), mLower: w.m.toLowerCase(),
+  }));
+  return basePoolCache;
+}
+function combinedPool(){
+  return basePool().map(w => {
     const s = getStats(w.c, w.m);
-    return { c: w.c, p: w.p, m: w.m, tags: [...w.tags], pos: w.pos, topic: w.topic, chapters: w.chapters, correct: s.correct, wrong: s.wrong, dontknow: s.dontknow, writeCorrect: s.writeCorrect, writeWrong: s.writeWrong, srs: getSrs(w.c, w.m) };
+    return {
+      c: w.c, p: w.p, m: w.m, tags: w.tags, pos: w.pos, topic: w.topic, chapters: w.chapters,
+      pDetoned: w.pDetoned, mLower: w.mLower,
+      correct: s.correct, wrong: s.wrong, dontknow: s.dontknow,
+      writeCorrect: s.writeCorrect, writeWrong: s.writeWrong,
+      srs: getSrs(w.c, w.m),
+    };
   });
 }
 
@@ -943,20 +1116,28 @@ function filteredPool(){
     && (activeTopics.size === 0 || (w.topic && activeTopics.has(w.topic))));
 }
 
-// a word is "done" for the round once it's been answered correctly at least once;
-// wrong/don't-know words keep coming back until then
+// a word is "done" for the current round once answered correctly in THIS round (tracked in
+// roundDoneKeys, independent of lifetime statsMap.correct so mastered lists can still be
+// replayed in new rounds); wrong/don't-know words keep coming back until answered correctly
 function doneCount(pool){
-  return pool.filter(w => w.correct > 0).length;
+  return pool.filter(w => roundDoneKeys.has(statKey(w.c, w.m))).length;
 }
 
 /* ---------- round: a fixed random subset of the tag-filtered pool, sized by roundSize ---------- */
-// rolling a round means a fresh round is starting, so score/total/streak reset here too —
-// otherwise they'd keep accumulating across every round ever played instead of reflecting
-// just the round currently on screen (per-word correct/wrong history lives in statsMap
-// forever regardless, independent of this per-round tally).
+// rolling a round means a fresh round is starting, so per-round progress (roundDoneKeys,
+// roundMissedKeys, score/total/streak) resets here while lifetime statsMap stays untouched.
+// Words not yet mastered in statsMap (correct === 0) are prioritized first so successive rounds
+// walk through an entire deck; once fewer than `n` unmastered words remain, the round tops up
+// randomly from mastered words so a finished list can always be reviewed again.
 function rollRound(pool){
   const n = roundSize === 'all' ? pool.length : Math.min(roundSize, pool.length);
-  roundKeys = pickRandom(pool, n, null).map(w => statKey(w.c, w.m));
+  const unmastered = pool.filter(w => w.correct === 0);
+  const mastered = pool.filter(w => w.correct > 0);
+  const picked = pickRandom(unmastered, n, null);
+  if (picked.length < n) picked.push(...pickRandom(mastered, n - picked.length, null));
+  roundKeys = picked.map(w => statKey(w.c, w.m));
+  roundDoneKeys = new Set();
+  roundMissedKeys = new Set();
   score = 0; total = 0; streak = 0;
   saveSession();
 }
@@ -1011,12 +1192,14 @@ function loadWords(){
     words = [];
   }
   words.forEach(w => { if (!w.tags) w.tags = [w.tag || 'untagged']; });
+  invalidateBasePool();
   renderList();
   renderListFilterOptions();
   renderTagOptions();
   renderRoundSizeOptions();
 }
 function saveWords(){
+  invalidateBasePool();
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(words)); } catch (e) {}
 }
 
@@ -1075,12 +1258,12 @@ function tagHue(tag){
 function badgeHTML(tag){
   const cls = tagClass(tag);
   const style = cls === 'custom-tag' ? ` style="--tag-hue:${tagHue(tag)}"` : '';
-  return `<span class="badge ${cls}"${style}>${tag}</span>`;
+  return `<span class="badge ${cls}"${style}>${escapeHTML(tag)}</span>`;
 }
 
 function renderTagOptions(){
-  const tags = sortListTags(new Set(combinedPool().flatMap(w => w.tags)));
-  document.getElementById('tagOptions').innerHTML = tags.map(t => `<option value="${t}">`).join('');
+  const tags = sortListTags(new Set(basePool().flatMap(w => w.tags)));
+  document.getElementById('tagOptions').innerHTML = tags.map(t => `<option value="${escapeHTML(t)}">`).join('');
   renderTagRow('tagFilterRow', tags);
 }
 function renderTagRow(containerId, tags){
@@ -1099,7 +1282,7 @@ function renderTagRow(containerId, tags){
     };
     btn.onclick = () => {
       if (activeTags.has(t)) activeTags.delete(t); else activeTags.add(t);
-      roundKeys = null;
+      clearRoundState();
       saveSession();
       renderTagOptions();
       renderRoundSizeOptions();
@@ -1127,7 +1310,7 @@ function renderRoundSizeOptions(){
     };
     btn.onclick = () => {
       roundSize = opt;
-      roundKeys = null;
+      clearRoundState();
       saveSession();
       renderRoundSizeOptions();
     };
@@ -1178,7 +1361,7 @@ function renderTopicChipFilter(chipsId, selectId, activeSet, onChange, options =
   activeSet.forEach(t => {
     const chip = document.createElement('span');
     chip.className = 'topic-chip';
-    chip.innerHTML = `${t} <button type="button" aria-label="Remove ${t}">×</button>`;
+    chip.innerHTML = `${escapeHTML(t)} <button type="button" aria-label="Remove ${escapeHTML(t)}">×</button>`;
     chip.querySelector('button').onclick = () => {
       activeSet.delete(t);
       onChange();
@@ -1187,14 +1370,14 @@ function renderTopicChipFilter(chipsId, selectId, activeSet, onChange, options =
   });
   const select = document.getElementById(selectId);
   const remaining = options.filter(t => !activeSet.has(t));
-  select.innerHTML = `<option value="" selected disabled>${placeholder}</option>`
-    + remaining.map(t => `<option value="${t}">${t}</option>`).join('');
+  select.innerHTML = `<option value="" selected disabled>${escapeHTML(placeholder)}</option>`
+    + remaining.map(t => `<option value="${escapeHTML(t)}">${escapeHTML(t)}</option>`).join('');
   select.classList.toggle('hidden', remaining.length === 0);
 }
 
 function renderTopicFilter(){
   renderTopicChipFilter('topicChips', 'topicSelect', activeTopics, () => {
-    roundKeys = null;
+    clearRoundState();
     saveSession();
     renderTopicFilter();
     renderRoundSizeOptions();
@@ -1205,7 +1388,7 @@ document.getElementById('topicSelect').onchange = (e) => {
   const t = e.target.value;
   if (!t) return;
   activeTopics.add(t);
-  roundKeys = null;
+  clearRoundState();
   saveSession();
   renderTopicFilter();
   renderRoundSizeOptions();
@@ -1214,6 +1397,7 @@ document.getElementById('topicSelect').onchange = (e) => {
 
 function renderDeckTopicFilter(){
   renderTopicChipFilter('deckTopicChips', 'deckTopicSelect', listFilterTopics, () => {
+    wordListRenderLimit = WORD_LIST_PAGE_SIZE;
     renderDeckTopicFilter();
     renderList();
   });
@@ -1222,6 +1406,7 @@ document.getElementById('deckTopicSelect').onchange = (e) => {
   const t = e.target.value;
   if (!t) return;
   listFilterTopics.add(t);
+  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
   renderDeckTopicFilter();
   renderList();
 };
@@ -1481,7 +1666,7 @@ function renderFlashcard(){
   // up front in char mode where the hanzi is already visible, but in writing mode that
   // would hand over the answer before the reveal, so gate it behind flashcardRevealed too
   disambigEl.classList.toggle('hidden', !example || (writing && !flashcardRevealed));
-  if (example) disambigEl.innerHTML = `as in <b>${example.c}</b>`;
+  if (example) disambigEl.innerHTML = `as in <b>${escapeHTML(example.c)}</b>`;
   document.getElementById('flashcardChar').classList.toggle('hidden', writing);
   document.getElementById('flashcardRevealInfo').classList.toggle('hidden', writing ? flashcardRevealed : !flashcardRevealed);
   hint.classList.toggle('hidden', flashcardRevealed);
@@ -1502,7 +1687,7 @@ function renderFlashcard(){
   const modeBtn = document.getElementById('flashcardInputModeBtn');
   modeBtn.classList.toggle('hidden', !writing || flashcardRevealed);
   modeBtn.textContent = typing ? '✍️' : '⌨️';
-  modeBtn.setAttribute('aria-label', typing ? 'Switch to drawing the character' : 'Switch to typing pinyin');
+  modeBtn.setAttribute('aria-label', typing ? 'Switch to drawing the character' : 'Switch to typing characters');
   const typeForm = document.getElementById('flashcardTypeForm');
   const showTypeForm = typing && !flashcardRevealed;
   typeForm.classList.toggle('hidden', !showTypeForm);
@@ -1515,6 +1700,7 @@ function renderFlashcard(){
     strokeAnim.innerHTML = '';
     strokeAnim._hwToken = (strokeAnim._hwToken || 0) + 1;
     strokeAnim._quizFor = null;
+    strokeAnim._demoFor = null;
     strokeControls.classList.add('hidden');
   } else if (!flashcardRevealed) {
     // drawing mode before the reveal: the boxes are the answer sheet, each one tapped to open
@@ -1523,11 +1709,28 @@ function renderFlashcard(){
     const key = statKey(w.c, w.m);
     if (strokeAnim._quizFor !== key) {
       strokeAnim._quizFor = key;
+      strokeAnim._demoFor = null;
       strokeControls.classList.add('hidden'); // replay/speed belong to the demo, not the quiz
       startWritingQuiz(strokeAnim, w);
     }
+  } else {
+    // writing && revealed (either from revealFlashcard() or resuming a saved revealed session
+    // after a page reload): show the stroke-order answer demo, falling back to plain hanzi +
+    // pinyin/meaning if HanziWriter can't load (e.g. offline) so the card never renders blank
+    const key = statKey(w.c, w.m);
+    if (strokeAnim._demoFor !== key) {
+      strokeAnim._quizFor = null;
+      strokeAnim._demoFor = key;
+      strokeAnim.classList.remove('hidden');
+      renderStrokeAnimation(strokeAnim, w, (ok) => {
+        strokeControls.classList.toggle('hidden', !ok);
+        if (!ok) {
+          document.getElementById('flashcardChar').classList.remove('hidden');
+          document.getElementById('flashcardRevealInfo').classList.remove('hidden');
+        }
+      });
+    }
   }
-  // when writing && revealed, the demo animation takes over — set up by revealFlashcard()
   document.getElementById('flashcardPositionText').textContent = `${flashcardIndex + 1} / ${flashcardPool.length}`;
 }
 // scores the card automatically once every character has been drawn: a clean word (no wrong
@@ -1550,19 +1753,6 @@ function revealFlashcard(){
   saveFlashcardSession();
   renderFlashcard();
   if (autoPlaySound) speak(flashcardPool[flashcardIndex].c);
-  // in writing mode this tap means "show me" — the answer demo replaces whatever the learner
-  // had drawn so far, and they self-grade with the correct/wrong buttons instead of the quiz
-  // scoring it. The replay/speed controls only appear once the demo actually loads (see the
-  // onDone callback) — no point offering to replay something that's offline/unavailable
-  if (flashcardMode === 'writing') {
-    const strokeAnim = document.getElementById('flashcardStrokeAnim');
-    const strokeControls = document.getElementById('flashcardStrokeControls');
-    strokeAnim._quizFor = null; // the quiz is over; let a later render start a fresh one
-    strokeAnim.classList.remove('hidden');
-    renderStrokeAnimation(strokeAnim, flashcardPool[flashcardIndex], (ok) => {
-      strokeControls.classList.toggle('hidden', !ok);
-    });
-  }
 }
 function nextFlashcard(){
   flashcardIndex++;
@@ -1611,14 +1801,14 @@ function isOverlap(w){
   return Object.keys(BUILTIN_LISTS).filter(t => w.tags.includes(t)).length >= 2;
 }
 function countOverlaps(){
-  return combinedPool().filter(isOverlap).length;
+  return basePool().filter(isOverlap).length;
 }
 function countChapterTagged(){
-  return combinedPool().filter(w => Object.keys(w.chapters).length > 0).length;
+  return basePool().filter(w => Object.keys(w.chapters).length > 0).length;
 }
 
 function renderListFilterOptions(){
-  const tags = sortListTags(new Set(combinedPool().flatMap(w => w.tags)));
+  const tags = sortListTags(new Set(basePool().flatMap(w => w.tags)));
   const filterRow = document.getElementById('listFilterRow');
   filterRow.innerHTML = '';
   // drop selected tags that no longer exist (e.g. after deleting the last custom word with that tag)
@@ -1636,6 +1826,7 @@ function renderListFilterOptions(){
     };
     btn.onclick = () => {
       if (listFilterTags.has(t)) listFilterTags.delete(t); else listFilterTags.add(t);
+      wordListRenderLimit = WORD_LIST_PAGE_SIZE;
       refresh();
       renderList();
     };
@@ -1656,14 +1847,14 @@ function renderList(){
   // any of those look across the built-in lists too
   const source = expanded
     ? combinedPool()
-    : words.map(w => { const s = getStats(w.c, w.m); return { c: w.c, p: w.p, m: w.m, tags: w.tags, topic: w.topic, pos: w.pos, correct: s.correct, wrong: s.wrong }; });
+    : words.map(w => { const s = getStats(w.c, w.m); return { c: w.c, p: w.p, m: w.m, tags: w.tags, topic: w.topic, pos: w.pos, pDetoned: detone(w.p), mLower: w.m.toLowerCase(), correct: s.correct, wrong: s.wrong }; });
   const filtered = source.filter(w => {
     if (overlapOnly && !isOverlap(w)) return false;
     if (chapterTaggedOnly && Object.keys(w.chapters || {}).length === 0) return false;
     if (listFilterTags.size && !w.tags.some(t => listFilterTags.has(t))) return false;
     if (listFilterTopics.size && !(w.topic && listFilterTopics.has(w.topic))) return false;
     if (!hasQuery) return true;
-    return w.c.includes(query) || detone(w.p).includes(q) || w.m.toLowerCase().includes(q);
+    return w.c.includes(query) || (w.pDetoned || detone(w.p)).includes(q) || (w.mLower || w.m.toLowerCase()).includes(q);
   });
   document.getElementById('countLabel').textContent = expanded
     ? `${filtered.length} match${filtered.length === 1 ? '' : 'es'} across all lists`
@@ -1680,25 +1871,35 @@ function renderList(){
     ? '<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No words match your search/filter.</div>'
     : null;
   if (wordListView === 'grid') {
-    renderWordGrid(grid, filtered, emptyState);
+    renderWordGrid(grid, filtered, emptyState, undefined, wordListRenderLimit, () => {
+      wordListRenderLimit += WORD_LIST_PAGE_SIZE;
+      renderList();
+    });
   } else {
-    renderWordListRows(box, filtered, emptyState);
+    renderWordListRows(box, filtered, emptyState, wordListRenderLimit, () => {
+      wordListRenderLimit += WORD_LIST_PAGE_SIZE;
+      renderList();
+    });
   }
 }
-function renderWordListRows(box, filtered, emptyState){
+function renderWordListRows(box, filtered, emptyState, limit, onShowMore){
   box.innerHTML = '';
   if (emptyState) { box.innerHTML = emptyState; return; }
-  [...filtered].reverse().forEach(w => {
-    const idx = words.findIndex(w2 => w2.c === w.c && w2.m === w.m);
+  const customIdxByKey = new Map(words.map((w2, i) => [statKey(w2.c, w2.m), i]));
+  const ordered = [...filtered].reverse();
+  const visible = limit && ordered.length > limit ? ordered.slice(0, limit) : ordered;
+  const frag = document.createDocumentFragment();
+  visible.forEach(w => {
+    const idx = customIdxByKey.has(statKey(w.c, w.m)) ? customIdxByKey.get(statKey(w.c, w.m)) : -1;
     const badges = w.tags.map(badgeHTML).join(' ');
     const seen = w.correct + w.wrong;
     const acc = seen > 0 ? Math.round(100 * w.correct / seen) : null;
     const row = document.createElement('div');
     row.className = 'word-row clickable';
     row.innerHTML = `
-      <span class="char">${w.c}</span>
-      <span class="pinyin">${spacedPinyin(w.p)}</span>
-      <span class="meaning">${w.m}</span>
+      <span class="char">${escapeHTML(w.c)}</span>
+      <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
+      <span class="meaning">${escapeHTML(w.m)}</span>
       <span class="row-meta">
         <span class="tags">${badges}</span>
         <span class="acc">${acc !== null ? acc + '%' : 'new'}</span>
@@ -1709,8 +1910,17 @@ function renderWordListRows(box, filtered, emptyState){
       if (e.target.closest('.del-btn')) return;
       showWordDetail(w);
     };
-    box.appendChild(row);
+    frag.appendChild(row);
   });
+  if (limit && ordered.length > limit && onShowMore) {
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'outline-btn show-more-btn';
+    moreBtn.textContent = `Show more (${visible.length} of ${ordered.length})`;
+    moreBtn.onclick = onShowMore;
+    frag.appendChild(moreBtn);
+  }
+  box.appendChild(frag);
   box.querySelectorAll('.del-btn').forEach(b => {
     b.onclick = (e) => {
       e.stopPropagation();
@@ -1726,20 +1936,31 @@ function renderWordListRows(box, filtered, emptyState){
 // dense vocabulary-table style view (like a printed HSK word list): pinyin over hanzi, no
 // meaning shown, sorted alphabetically by pinyin instead of insertion order — the point is
 // fast visual scanning, not browsing what's recently changed
-function renderWordGrid(grid, filtered, emptyState, fromScreen){
+function renderWordGrid(grid, filtered, emptyState, fromScreen, limit, onShowMore){
   grid.innerHTML = '';
   if (emptyState) { grid.innerHTML = emptyState; return; }
-  const sorted = [...filtered].sort((a, b) => detone(a.p).localeCompare(detone(b.p)));
-  sorted.forEach(w => {
+  const sorted = [...filtered].sort((a, b) => (a.pDetoned || detone(a.p)).localeCompare(b.pDetoned || detone(b.p)));
+  const visible = limit && sorted.length > limit ? sorted.slice(0, limit) : sorted;
+  const frag = document.createDocumentFragment();
+  visible.forEach(w => {
     const cell = document.createElement('div');
     cell.className = 'grid-cell';
     cell.innerHTML = `
-      <span class="grid-cell-pinyin">${spacedPinyin(w.p)}</span>
-      <span class="grid-cell-char">${w.c}</span>
+      <span class="grid-cell-pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
+      <span class="grid-cell-char">${escapeHTML(w.c)}</span>
     `;
     cell.onclick = () => openWordDetailFrom(w, fromScreen);
-    grid.appendChild(cell);
+    frag.appendChild(cell);
   });
+  if (limit && sorted.length > limit && onShowMore) {
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'outline-btn show-more-btn';
+    moreBtn.textContent = `Show more (${visible.length} of ${sorted.length})`;
+    moreBtn.onclick = onShowMore;
+    frag.appendChild(moreBtn);
+  }
+  grid.appendChild(frag);
 }
 
 /* ---------- progress: words ever answered wrong / marked "I don't know" / mastered ---------- */
@@ -1750,9 +1971,9 @@ function buildWordRow(w, clearField, onCleared, fromScreen){
   const row = document.createElement('div');
   row.className = fromScreen ? 'word-row clickable' : 'word-row';
   row.innerHTML = `
-    <span class="char">${w.c}</span>
-    <span class="pinyin">${spacedPinyin(w.p)}</span>
-    <span class="meaning">${w.m}</span>
+    <span class="char">${escapeHTML(w.c)}</span>
+    <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
+    <span class="meaning">${escapeHTML(w.m)}</span>
     <span class="row-meta">
       <span class="tags">${badges}</span>
       <span class="acc">${acc !== null ? acc + '%' : 'new'}</span>
@@ -1779,7 +2000,7 @@ function buildWordRow(w, clearField, onCleared, fromScreen){
 // the component family screen. `tagsOverride` narrows which buttons appear without narrowing
 // what counts as a valid tag.
 function renderTagFilterRow(containerId, selectedTags, onChange, tagsOverride){
-  const allTags = sortListTags(new Set(combinedPool().flatMap(w => w.tags)));
+  const allTags = sortListTags(new Set(basePool().flatMap(w => w.tags)));
   const tags = tagsOverride || allTags;
   // drop selections that no longer exist (e.g. after deleting the last custom word with that
   // tag) — checked against every valid tag, not just this row's possibly-restricted button set
@@ -1878,6 +2099,8 @@ function startPracticeRound(words){
   activeTags = new Set(words.flatMap(w => w.tags));
   activeTopics = new Set();
   roundKeys = words.map(w => statKey(w.c, w.m));
+  roundDoneKeys = new Set();
+  roundMissedKeys = new Set();
   score = 0; total = 0; streak = 0;
   saveSession();
   showScreen('quiz');
@@ -1965,9 +2188,9 @@ function buildWritingProgressRow(w, onCleared){
   const row = document.createElement('div');
   row.className = 'word-row clickable';
   row.innerHTML = `
-    <span class="char">${w.c}</span>
-    <span class="pinyin">${spacedPinyin(w.p)}</span>
-    <span class="meaning">${w.m}</span>
+    <span class="char">${escapeHTML(w.c)}</span>
+    <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
+    <span class="meaning">${escapeHTML(w.m)}</span>
     <span class="row-meta">
       <span class="tags">${badges}</span>
       <span class="acc">${acc !== null ? acc + '%' : 'new'}</span>
@@ -2028,7 +2251,7 @@ function renderComponentFamily(){
     ? `${family.length} word${family.length === 1 ? '' : 's'} using ${piece}`
     : '';
   const emptyState = family.length === 0
-    ? `<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No words with ${piece} in the selected lists.</div>`
+    ? `<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No words with ${escapeHTML(piece)} in the selected lists.</div>`
     : null;
   renderListOrGrid(family, emptyState, 'familyList', 'familyGrid', 'componentFamily',
     w => buildWordRow(w, null, null, 'componentFamily'));
@@ -2088,9 +2311,9 @@ function buildFlashcardProgressRow(w, onCleared){
   const row = document.createElement('div');
   row.className = 'word-row clickable';
   row.innerHTML = `
-    <span class="char">${w.c}</span>
-    <span class="pinyin">${spacedPinyin(w.p)}</span>
-    <span class="meaning">${w.m}</span>
+    <span class="char">${escapeHTML(w.c)}</span>
+    <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
+    <span class="meaning">${escapeHTML(w.m)}</span>
     <span class="row-meta">
       <span class="tags">${badges}</span>
       ${srsBadgeHTML(w.srs.intervalIndex)}
@@ -2147,16 +2370,20 @@ document.getElementById('resetProgressBtn').onclick = () => {
 
 document.getElementById('searchWord').oninput = (e) => {
   listSearch = e.target.value;
-  renderList();
+  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(renderList, 150);
 };
 
 document.getElementById('overlapOnly').onchange = (e) => {
   overlapOnly = e.target.checked;
+  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
   renderList();
 };
 
 document.getElementById('chapterTaggedOnly').onchange = (e) => {
   chapterTaggedOnly = e.target.checked;
+  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
   renderList();
 };
 
@@ -2305,9 +2532,10 @@ const HSK_LEVEL_ORDER = ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6'];
 function findDisambiguationExample(w){
   const chars = [...w.c];
   if (chars.length !== 1) return null;
-  const siblings = combinedPool().filter(x => x.c === w.c);
+  const pool = basePool();
+  const siblings = pool.filter(x => x.c === w.c);
   if (clusterSenses(siblings).length < 2) return null;
-  const candidates = combinedPool().filter(x => x.c.length > 1 && x.c.includes(w.c));
+  const candidates = pool.filter(x => x.c.length > 1 && x.c.includes(w.c));
   for (const cand of candidates) {
     const candChars = [...cand.c];
     const idx = candChars.indexOf(w.c);
@@ -2336,7 +2564,9 @@ function senseLookupPool(roundPool){
   });
   if (maxIdx === -1) return roundPool;
   const levels = new Set(HSK_LEVEL_ORDER.slice(0, maxIdx + 1));
-  if (activeTags.has('ES1')) levels.add('ES1');
+  Object.keys(BUILTIN_LISTS).forEach(t => {
+    if (t.startsWith('ES') && activeTags.has(t)) levels.add(t);
+  });
   return combinedPool().filter(w => w.tags.some(t => levels.has(t)));
 }
 
@@ -2370,10 +2600,14 @@ function wordComponents(word){
   });
   return pieces;
 }
-function sharedComponents(word, other){
-  const mine = wordComponents(word);
+function sharedComponentsFrom(mine, other){
   const theirs = wordComponents(other);
-  return [...mine.keys()].filter(p => theirs.has(p)).map(p => mine.get(p));
+  const sizes = [];
+  mine.forEach((size, p) => { if (theirs.has(p)) sizes.push(size); });
+  return sizes;
+}
+function sharedComponents(word, other){
+  return sharedComponentsFrom(wordComponents(word), other);
 }
 function sharesComponent(word, other){ return sharedComponents(word, other).length > 0; }
 function sharesDistinctiveComponent(word, other){
@@ -2390,9 +2624,20 @@ function pickDistractors(pool, word, n){
   const others = pool.filter(w => w !== word);
   const wordSyllables = word.p ? syllableCount(word.p) : null;
   const sameSyllables = w => wordSyllables !== null && w.p && syllableCount(w.p) === wordSyllables;
+  const distinctiveLookAlikes = [];
+  const anyLookAlikes = [];
+  if (lookAlikeChoices) {
+    const mine = wordComponents(word);
+    others.forEach(w => {
+      const sizes = sharedComponentsFrom(mine, w);
+      if (sizes.length === 0) return;
+      if (sizes.some(size => size <= DISTINCTIVE_COMPONENT_MAX)) distinctiveLookAlikes.push(w);
+      else anyLookAlikes.push(w);
+    });
+  }
   const tiers = [
-    lookAlikeChoices ? others.filter(w => sharesDistinctiveComponent(word, w)) : [],
-    lookAlikeChoices ? others.filter(w => sharesComponent(word, w)) : [],
+    distinctiveLookAlikes,
+    anyLookAlikes,
     others.filter(w => word.topic && w.topic === word.topic && sameSyllables(w)),
     others.filter(sameSyllables),
     others.filter(w => word.topic && word.pos && w.topic === word.topic && w.pos === word.pos),
@@ -2461,8 +2706,9 @@ function newQuestion(){
   dontKnowBtn.disabled = false;
   dontKnowBtn.classList.remove('hidden');
 
-  const candidates = pool.filter(w => w.correct === 0);
+  const candidates = pool.filter(w => !roundDoneKeys.has(statKey(w.c, w.m)));
   const word = weightedPick(candidates, lastWord);
+  currentQuizWord = word;
   lastWord = statKey(word.c, word.m);
   document.getElementById('qMain').textContent = word.c;
 
@@ -2525,17 +2771,28 @@ function newQuestion(){
       // credit/penalize each required sense individually based on whether it was actually
       // selected, regardless of the overall exact-match outcome — so per-word mastery stays
       // meaningful even when the question came out wrong because a sibling sense was missed
-      if (outcome === 'correct') { score++; streak++; } else { streak = 0; }
-      if (outcome === 'dontknow') {
-        requiredWords.forEach(w => bumpStat(w.c, w.m, 'dontknow'));
+      if (outcome === 'correct') {
+        score++; streak++;
+        requiredWords.forEach(w => { bumpStat(w.c, w.m, 'correct'); roundDoneKeys.add(statKey(w.c, w.m)); });
+      } else if (outcome === 'dontknow') {
+        streak = 0;
+        requiredWords.forEach(w => { bumpStat(w.c, w.m, 'dontknow'); roundMissedKeys.add(statKey(w.c, w.m)); });
       } else {
-        requiredWords.forEach(w => bumpStat(w.c, w.m, selected.has(statKey(w.c, w.m)) ? 'correct' : 'wrong'));
+        streak = 0;
+        roundMissedKeys.add(statKey(word.c, word.m));
+        requiredWords.forEach(w => {
+          const k = statKey(w.c, w.m);
+          if (selected.has(k)) { bumpStat(w.c, w.m, 'correct'); }
+          else { bumpStat(w.c, w.m, 'wrong'); roundMissedKeys.add(k); }
+        });
       }
     } else if (outcome === 'correct') {
       score++; streak++; bumpStat(word.c, word.m, 'correct');
+      roundDoneKeys.add(statKey(word.c, word.m));
     } else {
       streak = 0;
       bumpStat(word.c, word.m, outcome);
+      roundMissedKeys.add(statKey(word.c, word.m));
     }
     // reveal a single flashcard-style answer, matching the Word Detail screen's layout
     // (character + pinyin + meaning + topic/POS per sense), tinted green/red for correct/wrong
@@ -2550,14 +2807,14 @@ function newQuestion(){
     feedback.innerHTML = requiredWords.map(w => `
       <div class="feedback-sense">
         ${isMultiSense ? `<span class="feedback-tags">${w.tags.map(badgeHTML).join('')}</span>` : ''}
-        <span class="feedback-pinyin">${spacedPinyin(w.p)}</span>
-        <span class="feedback-meaning">${w.m}</span>
+        <span class="feedback-pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
+        <span class="feedback-meaning">${escapeHTML(w.m)}</span>
       </div>
     `).join('');
     feedback.className = 'feedback revealed';
     document.getElementById('quizMetaList').innerHTML = requiredWords.map(w => `
-      <div class="detail-meta-row"><span class="detail-meta-label">${isMultiSense ? spacedPinyin(w.p) + ' — Topic' : 'Topic'}</span><span class="detail-meta-value">${w.topic || '—'}</span></div>
-      <div class="detail-meta-row"><span class="detail-meta-label">${isMultiSense ? spacedPinyin(w.p) + ' — Part of speech' : 'Part of speech'}</span><span class="detail-meta-value">${w.pos || '—'}</span></div>
+      <div class="detail-meta-row"><span class="detail-meta-label">${isMultiSense ? escapeHTML(spacedPinyin(w.p)) + ' — Topic' : 'Topic'}</span><span class="detail-meta-value">${escapeHTML(w.topic) || '—'}</span></div>
+      <div class="detail-meta-row"><span class="detail-meta-label">${isMultiSense ? escapeHTML(spacedPinyin(w.p)) + ' — Part of speech' : 'Part of speech'}</span><span class="detail-meta-value">${escapeHTML(w.pos) || '—'}</span></div>
     `).join('');
     document.getElementById('quizMetaList').classList.remove('hidden');
     document.getElementById('scoreOut').textContent = score;
@@ -2577,7 +2834,7 @@ function newQuestion(){
     // so they get a moment to see the round's final answer before "Round complete" appears.
     // Checked by re-reading live stats rather than predicting a delta, since a correct
     // multi-sense answer can mark 2+ pool entries done in one go, not just `word` alone.
-    const isRoundFinisher = outcome === 'correct' && pool.every(w => getStats(w.c, w.m).correct > 0);
+    const isRoundFinisher = outcome === 'correct' && pool.every(w => roundDoneKeys.has(statKey(w.c, w.m)));
     if (!isRoundFinisher) {
       setTimeout(() => { if (screen === 'quiz') advance(); }, 2500);
     }
@@ -2597,10 +2854,10 @@ function newQuestion(){
     cell.setAttribute('tabindex', '0');
     cell.innerHTML = `
       <span class="option-top">
-        <span class="option-pinyin">${spacedPinyin(cw.p)}</span>
+        <span class="option-pinyin">${escapeHTML(spacedPinyin(cw.p))}</span>
         <button class="speak-btn" type="button" aria-label="play audio">🔊</button>
       </span>
-      <span class="option-meaning">${cw.m}</span>
+      <span class="option-meaning">${escapeHTML(cw.m)}</span>
     `;
     cell.querySelector('.speak-btn').onclick = (e) => { e.stopPropagation(); speak(cw.c); };
     if (isMultiSense) {
@@ -2625,7 +2882,7 @@ function newQuestion(){
 function renderResults(){
   const taggedPool = filteredPool();
   const pool = resolveRoundPool(taggedPool);
-  const missed = pool.filter(w => w.wrong > 0 || w.dontknow > 0);
+  const missed = pool.filter(w => roundMissedKeys.has(statKey(w.c, w.m)));
 
   const tv = tintOf(primaryTag([...activeTags]));
   document.getElementById('scoreCircle').style.background = `var(${tv.bg})`;
@@ -2649,16 +2906,15 @@ function renderResults(){
 }
 
 document.getElementById('playAgainBtn').onclick = () => {
-  const taggedPool = filteredPool();
-  const pool = resolveRoundPool(taggedPool);
-  pool.forEach(w => { delete statsMap[statKey(w.c, w.m)]; });
-  saveStats();
+  // replay the exact same roundKeys without deleting lifetime statsMap (quiz + writing history)
+  roundDoneKeys = new Set();
+  roundMissedKeys = new Set();
   score = 0; total = 0; streak = 0;
   saveSession();
   showScreen('quiz');
 };
 document.getElementById('newRoundBtn').onclick = () => {
-  roundKeys = null;
+  clearRoundState();
   saveSession();
   showScreen('home');
 };
@@ -2666,7 +2922,7 @@ document.getElementById('newRoundBtn').onclick = () => {
 document.getElementById('startBtn').onclick = () => {
   // Start always begins a genuinely new round — Resume is the explicit way to continue
   // whatever round was already in progress instead
-  roundKeys = null;
+  clearRoundState();
   saveSession();
   showScreen('quiz');
 };
@@ -2774,7 +3030,7 @@ function renderWordDetail(){
   // topic and part of speech are attributes of the word rather than progress, so they read as
   // plain chips under the card instead of taking a labelled row each
   document.getElementById('detailAttributes').innerHTML =
-    [w.topic, w.pos].filter(Boolean).map(a => `<span class="detail-attribute">${a}</span>`).join('');
+    [w.topic, w.pos].filter(Boolean).map(a => `<span class="detail-attribute">${escapeHTML(a)}</span>`).join('');
 
   // lifetime stats for this word, fetched fresh (not from whatever fields the calling
   // screen's row happened to carry) so they're always accurate. Each line only appears once
@@ -2818,7 +3074,8 @@ document.getElementById('wordDecksBackBtn').onclick = () => showScreen('settings
 // onRender re-renders whichever screen the toggle was clicked from
 function setWordListView(mode, onRender){
   wordListView = mode;
-  localStorage.setItem('hsk-vocab-word-list-view', mode);
+  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
+  try { localStorage.setItem('hsk-vocab-word-list-view', mode); } catch (e) {}
   onRender();
 }
 document.getElementById('wordViewListBtn').onclick = () => setWordListView('list', renderList);
@@ -2874,7 +3131,71 @@ document.getElementById('writingZoom').onclick = (e) => {
   writingZoomPressTarget = null;
 };
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !document.getElementById('writingZoom').classList.contains('hidden')) closeWritingZoom();
+  if (e.key === 'Escape' && !document.getElementById('writingZoom').classList.contains('hidden')) {
+    closeWritingZoom();
+    return;
+  }
+  // Mac/desktop keyboard shortcuts — ignore when typing in a form field, holding modifiers, or
+  // while the handwriting overlay is open
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
+  if (!document.getElementById('writingZoom').classList.contains('hidden')) return;
+
+  if (screen === 'quiz') {
+    const questionBox = document.getElementById('questionBox');
+    const revealed = questionBox.classList.contains('revealed');
+    if (revealed) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (questionBox.onclick) questionBox.onclick();
+      } else if (e.key.toLowerCase() === 'r' && currentQuizWord) {
+        e.preventDefault();
+        speak(currentQuizWord.c);
+      }
+      return;
+    }
+    if (e.key >= '1' && e.key <= '6') {
+      const idx = Number(e.key) - 1;
+      const cells = document.getElementById('options').children;
+      if (cells[idx]) { e.preventDefault(); cells[idx].click(); }
+    } else if (e.key === 'Enter') {
+      const submitBtn = document.getElementById('submitAnswerBtn');
+      if (!submitBtn.classList.contains('hidden') && !submitBtn.disabled) {
+        e.preventDefault();
+        submitBtn.click();
+      }
+    } else if (e.key.toLowerCase() === 'h') {
+      const hintBtn = document.getElementById('hintBtn');
+      if (!hintBtn.classList.contains('hidden')) {
+        e.preventDefault();
+        hintBtn.click();
+      }
+    }
+  } else if (screen === 'flashcards') {
+    if (flashcardIndex >= flashcardPool.length) return;
+    const w = flashcardPool[flashcardIndex];
+    const writing = flashcardMode === 'writing';
+    if (e.key.toLowerCase() === 'r' && w) {
+      e.preventDefault();
+      speak(w.c);
+    } else if (e.key === ' ' || e.key === 'Enter') {
+      if (!flashcardRevealed && !writing) {
+        e.preventDefault();
+        revealFlashcard();
+      } else if (flashcardRevealed && !document.getElementById('flashcardNextBtn').classList.contains('hidden')) {
+        e.preventDefault();
+        nextFlashcard();
+      }
+    } else if (flashcardRevealed && !writing) {
+      if (e.key === '1') { e.preventDefault(); rateAndAdvance('unknown'); }
+      else if (e.key === '2') { e.preventDefault(); rateAndAdvance('hesitant'); }
+      else if (e.key === '3') { e.preventDefault(); rateAndAdvance('instant'); }
+    } else if (flashcardRevealed && writing && !flashcardTypeChecked) {
+      if (e.key === '1') { e.preventDefault(); rateWritingAndAdvance(false); }
+      else if (e.key === '2') { e.preventDefault(); rateWritingAndAdvance(true); }
+    }
+  }
 });
 document.getElementById('wordDetailBackBtn').onclick = charNavBack;
 document.getElementById('componentFamilyBackBtn').onclick = charNavBack;
@@ -2902,8 +3223,159 @@ setupHanziFontMenu('qFontBtn', 'qFontMenu');
 setupHanziFontMenu('flashcardFontBtn', 'flashcardFontMenu');
 document.getElementById('appVersionBtn').textContent = `HanZi Quiz · Build ${APP_BUILD}`;
 document.getElementById('appVersionBtn').onclick = () => {
-  alert(`HanZi Quiz\nBuild ${APP_BUILD}\n\nWord lists:\nHSK1-5 — official HSK 3.0 vocabulary lists\nES1/ES2 — Easy Steps to Chinese 1/2 (textbooks)`);
+  alert(`HanZi Quiz\nBuild ${APP_BUILD}\n\nWord lists:\nHSK1-6 — official HSK 3.0 vocabulary lists\nES1/ES2 — Easy Steps to Chinese 1/2 (textbooks)`);
 };
+/* ---------- backup: export & import progress + custom words as JSON ---------- */
+function buildBackupPayload(){
+  return {
+    app: 'HanZi Quiz',
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    build: APP_BUILD,
+    words,
+    statsMap,
+    srsMap,
+    chapterProgress,
+    settings: {
+      theme: darkMode ? 'dark' : 'light',
+      autoPlaySound,
+      hardMode,
+      lookAlikeChoices,
+      hanziFont,
+      writingInputMode,
+      wordListView,
+    },
+  };
+}
+function isPlainObject(v){ return !!v && typeof v === 'object' && !Array.isArray(v); }
+function validateBackupPayload(data){
+  if (!isPlainObject(data)) return { ok: false, error: 'Backup file must contain a JSON object.' };
+  const hasKnownKey = ['words', 'statsMap', 'srsMap', 'chapterProgress'].some(k => k in data);
+  if (!hasKnownKey) return { ok: false, error: 'This file does not look like a HanZi Quiz backup.' };
+  if ('words' in data) {
+    if (!Array.isArray(data.words)) return { ok: false, error: 'Invalid "words" field in backup.' };
+    for (const w of data.words) {
+      if (!isPlainObject(w) || typeof w.c !== 'string' || typeof w.p !== 'string' || typeof w.m !== 'string') {
+        return { ok: false, error: 'One or more custom words in the backup have an invalid format.' };
+      }
+    }
+  }
+  if ('statsMap' in data && !isPlainObject(data.statsMap)) return { ok: false, error: 'Invalid "statsMap" field in backup.' };
+  if ('srsMap' in data && !isPlainObject(data.srsMap)) return { ok: false, error: 'Invalid "srsMap" field in backup.' };
+  if ('chapterProgress' in data && !isPlainObject(data.chapterProgress)) return { ok: false, error: 'Invalid "chapterProgress" field in backup.' };
+  if ('settings' in data && !isPlainObject(data.settings)) return { ok: false, error: 'Invalid "settings" field in backup.' };
+  return { ok: true };
+}
+function applyBackupPayload(data){
+  const check = validateBackupPayload(data);
+  if (!check.ok) return check;
+  words = Array.isArray(data.words)
+    ? data.words.map(w => ({
+        c: w.c, p: w.p, m: w.m,
+        tags: Array.isArray(w.tags) && w.tags.length ? w.tags.map(String) : ['untagged'],
+        topic: typeof w.topic === 'string' && w.topic ? w.topic : undefined,
+        pos: typeof w.pos === 'string' && w.pos ? w.pos : undefined,
+      }))
+    : [];
+  statsMap = isPlainObject(data.statsMap) ? data.statsMap : {};
+  srsMap = isPlainObject(data.srsMap) ? data.srsMap : {};
+  chapterProgress = isPlainObject(data.chapterProgress) ? data.chapterProgress : {};
+  saveWords();
+  saveStats();
+  saveSrs();
+  saveChapterProgress();
+  if (isPlainObject(data.settings)) {
+    const s = data.settings;
+    if (s.theme === 'dark' || s.theme === 'light') {
+      darkMode = s.theme === 'dark';
+      try { localStorage.setItem(THEME_KEY, s.theme); } catch (e) {}
+      applyTheme();
+    }
+    if (typeof s.autoPlaySound === 'boolean') {
+      autoPlaySound = s.autoPlaySound;
+      try { localStorage.setItem(AUTOPLAY_SOUND_KEY, String(autoPlaySound)); } catch (e) {}
+      applyAutoPlaySound();
+    }
+    if (typeof s.hardMode === 'boolean') {
+      hardMode = s.hardMode;
+      try { localStorage.setItem(HARD_MODE_KEY, String(hardMode)); } catch (e) {}
+      applyHardMode();
+    }
+    if (typeof s.lookAlikeChoices === 'boolean') {
+      lookAlikeChoices = s.lookAlikeChoices;
+      try { localStorage.setItem(LOOKALIKE_KEY, String(lookAlikeChoices)); } catch (e) {}
+      applyLookAlikeChoices();
+    }
+    if (s.hanziFont === 'serif' || s.hanziFont === 'sans' || s.hanziFont === 'hand') {
+      setHanziFont(s.hanziFont);
+    }
+    if (s.writingInputMode === 'draw' || s.writingInputMode === 'type') {
+      writingInputMode = s.writingInputMode;
+      try { localStorage.setItem(WRITING_INPUT_KEY, writingInputMode); } catch (e) {}
+    }
+    if (s.wordListView === 'list' || s.wordListView === 'grid') {
+      wordListView = s.wordListView;
+      try { localStorage.setItem('hsk-vocab-word-list-view', wordListView); } catch (e) {}
+    }
+  }
+  clearRoundState();
+  saveSession();
+  migrateRenamedKeys();
+  renderList();
+  renderListFilterOptions();
+  renderTagOptions();
+  renderRoundSizeOptions();
+  updateHomePoolCount();
+  return { ok: true };
+}
+document.getElementById('exportBackupBtn').onclick = () => {
+  const payload = buildBackupPayload();
+  const json = JSON.stringify(payload, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `hanziquiz-backup-${dateStr}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+document.getElementById('importBackupBtn').onclick = () => {
+  const input = document.getElementById('importBackupInput');
+  input.value = '';
+  input.click();
+};
+document.getElementById('importBackupInput').onchange = (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    let parsed;
+    try { parsed = JSON.parse(String(reader.result || '')); }
+    catch (err) { alert('Could not read backup file — invalid JSON.'); return; }
+    const check = validateBackupPayload(parsed);
+    if (!check.ok) { alert(check.error); return; }
+    const wCount = Array.isArray(parsed.words) ? parsed.words.length : 0;
+    const stCount = isPlainObject(parsed.statsMap) ? Object.keys(parsed.statsMap).length : 0;
+    const srsCount = isPlainObject(parsed.srsMap) ? Object.keys(parsed.srsMap).length : 0;
+    const ok = confirm(
+      `Import backup?\n\n`
+      + `• ${wCount} custom word(s)\n`
+      + `• ${stCount} quiz/writing stat record(s)\n`
+      + `• ${srsCount} flashcard SRS record(s)\n\n`
+      + `This will replace your current local progress on this browser.`
+    );
+    if (!ok) return;
+    const res = applyBackupPayload(parsed);
+    if (!res.ok) { alert(res.error); return; }
+    alert('Backup imported successfully.');
+  };
+  reader.onerror = () => alert('Failed to read the selected file.');
+  reader.readAsText(file);
+};
+
 document.getElementById('checkUpdateBtn').onclick = async () => {
   if (!('serviceWorker' in navigator)) { alert('Updates aren\'t supported in this browser.'); return; }
   if (!navigator.onLine) { alert('You\'re offline — connect to the internet to check for updates.'); return; }
@@ -2930,15 +3402,23 @@ loadSrs();
 loadChapterProgress();
 activeTags = new Set(); // no word list selected by default — the user picks explicitly
 loadSession(); // may override score/total/streak/activeTags/roundSize/roundKeys with a resumed session
+migrateRenamedKeys();
 loadWords();
 // resume straight into an unfinished round/flashcard session on reload instead of always
 // landing on Home; newQuestion()/showScreen already handle re-rolling an invalid quiz round,
 // jumping to Results if it was already complete, or falling back to Home if the pool's too
 // small now. If both a quiz round and a flashcard session are pending, prefer whichever one
 // was actually active most recently (see LAST_STUDY_MODE_KEY in showScreen).
+const launchMode = (() => {
+  try { return new URLSearchParams(window.location.search).get('mode'); } catch (e) { return null; }
+})();
 const flashcardResumed = loadFlashcardSession();
 const lastStudyMode = localStorage.getItem(LAST_STUDY_MODE_KEY);
-if (flashcardResumed && (lastStudyMode === 'flashcards' || !roundKeys)) {
+if (launchMode === 'learning') {
+  showScreen('learningHome');
+} else if (launchMode === 'quiz') {
+  showScreen('home');
+} else if (flashcardResumed && (lastStudyMode === 'flashcards' || !roundKeys)) {
   showScreen('flashcards');
 } else if (roundKeys) {
   showScreen('quiz');

@@ -1,15 +1,33 @@
 {
+  "id": "./",
   "name": "HanZi Quiz",
   "short_name": "HanZi Quiz",
-  "description": "Guess the meaning, hear the pronunciation — HSK1-5 and Easy Steps to Chinese 1/2 vocabulary quiz and chapter-by-chapter flashcard review.",
+  "description": "Guess the meaning, hear the pronunciation — HSK1-6 and Easy Steps to Chinese 1/2 vocabulary quiz and chapter-by-chapter flashcard review.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "categories": ["education"],
   "background_color": "#f8fafc",
   "theme_color": "#4f46e5",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Quiz",
+      "short_name": "Quiz",
+      "description": "Start or resume a vocabulary quiz",
+      "url": "./index.html?mode=quiz",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Learning Mode",
+      "short_name": "Learn",
+      "description": "Review chapters with flashcards and writing practice",
+      "url": "./index.html?mode=learning",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ]
 }

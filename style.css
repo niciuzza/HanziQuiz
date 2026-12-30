@@ -336,6 +336,15 @@ input::placeholder{ color:var(--text-muted); }
   flex:0 0 auto;
 }
 .stroke-anim-char.stroke-anim-missing{ opacity:.35; }
+.stroke-anim-char.stroke-anim-static{
+  display:flex; align-items:center; justify-content:center;
+  font-family:'Noto Sans SC',sans-serif;
+  font-size:42px; font-weight:700; color:var(--text-primary);
+}
+.stroke-quiz-char.stroke-quiz-static{
+  border-color:transparent; background:transparent;
+  font-size:32px;
+}
 /* the writing test's blank boxes — dashed until it's that character's turn, solid while it is.
    touch-action:none so drawing a stroke on a phone doesn't scroll the page instead */
 /* The writing panel: tapping a box on the card opens the character it is waiting on here, at a
@@ -755,6 +764,13 @@ button.settings-menu-item:hover{ background:var(--surface-1); }
 .grid-cell:hover{ background:var(--surface-1); }
 .grid-cell-pinyin{ font-size:11px; color:var(--text-muted); }
 .grid-cell-char{ font-family:'Noto Sans SC',sans-serif; font-size:19px; font-weight:700; color:var(--text-primary); }
+.show-more-btn{
+  width:calc(100% - 20px);
+  margin:10px auto;
+  padding:10px 14px;
+  font-size:13px;
+  grid-column:1 / -1;
+}
 
 .reset-inline-btn{
   margin-left:auto;
