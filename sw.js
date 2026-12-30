@@ -42,6 +42,10 @@ const CORE_ASSETS = [
   './icons/fox/fox-rate-hesitant.png',
   './icons/fox/fox-rate-instant.png',
   './icons/fox/fox-dont-know.png',
+  './icons/fox/fox-nav-quiz.png',
+  './icons/fox/fox-nav-learning.png',
+  './icons/fox/fox-nav-decks.png',
+  './icons/fox/fox-nav-progress.png',
 ];
 
 self.addEventListener('install', (event) => {
