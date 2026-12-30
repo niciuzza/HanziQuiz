@@ -1,0 +1,73 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function loadDataLists(){
+  const src = fs.readFileSync(path.join(REPO, 'data.js'), 'utf8').replace(/const /g, 'var ');
+  return new Function(`${src}; return {FULL_HSK1, FULL_HSK2, FULL_HSK3, FULL_HSK4, FULL_HSK5, FULL_HSK6, FULL_ES1, FULL_ES2};`)();
+}
+
+function loadChars(){
+  const src = fs.readFileSync(path.join(REPO, 'chars.js'), 'utf8').replace(/const /g, 'var ');
+  return new Function(`${src}; return {CHARS, COMPONENTS};`)();
+}
+
+describe('repository data and PWA contract integrity', () => {
+  const lists = loadDataLists();
+  const { CHARS } = loadChars();
+  const scriptSrc = fs.readFileSync(path.join(REPO, 'script.js'), 'utf8');
+
+  it('keeps TOPICS and POS_LIST parseable in script.js for tools/apply-topics.js', () => {
+    const topicsLine = scriptSrc.split('\n').find(l => l.startsWith('const TOPICS = '));
+    const posLine = scriptSrc.split('\n').find(l => l.startsWith('const POS_LIST = '));
+    assert.ok(topicsLine, 'const TOPICS = must exist at top level of script.js');
+    assert.ok(posLine, 'const POS_LIST = must exist at top level of script.js');
+    const topics = new Set(JSON.parse(topicsLine.slice(topicsLine.indexOf('['), topicsLine.lastIndexOf(']') + 1).replace(/'/g, '"')));
+    const posSet = new Set(JSON.parse(posLine.slice(posLine.indexOf('['), posLine.lastIndexOf(']') + 1).replace(/'/g, '"')));
+
+    for (const [name, rows] of Object.entries(lists)) {
+      const seenKeys = new Set();
+      rows.forEach(([c, p, m, pos, topic], idx) => {
+        assert.ok(c && p && m, `${name}[${idx}] missing required fields`);
+        assert.equal(/&#\d+;/.test(c + p + m), false, `${name}[${idx}] contains raw HTML entity`);
+        assert.equal(/[0-9]/.test(c), false, `${name}[${idx}] (${c}) contains digit suffix`);
+        if (topic) assert.ok(topics.has(topic), `${name}[${idx}] unknown topic: ${topic}`);
+        if (pos) assert.ok(posSet.has(pos), `${name}[${idx}] unknown pos: ${pos}`);
+        const k = `${c}::${m}`;
+        assert.equal(seenKeys.has(k), false, `${name}[${idx}] duplicate statKey: ${k}`);
+        seenKeys.add(k);
+        for (const ch of Array.from(c)) {
+          if (/[\u4e00-\u9fff]/.test(ch)) {
+            assert.ok(CHARS[ch], `${name}[${idx}] hanzi "${ch}" missing from chars.js`);
+          }
+        }
+      });
+    }
+  });
+
+  it('precaches only existing files in sw.js and keeps index.html ?v= versions in sync', () => {
+    const html = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+    const versions = [...html.matchAll(/(?:href|src)="[^"]+\?v=(\d+)"/g)].map(m => m[1]);
+    assert.ok(versions.length >= 4, 'expected at least 4 versioned asset tags in index.html');
+    assert.equal(new Set(versions).size, 1, `mismatched ?v= params in index.html: ${versions.join(', ')}`);
+
+    const sw = fs.readFileSync(path.join(REPO, 'sw.js'), 'utf8');
+    const coreMatch = sw.match(/const CORE_ASSETS = \[([\s\S]*?)\];/);
+    assert.ok(coreMatch, 'CORE_ASSETS array not found in sw.js');
+    const assetPaths = [...coreMatch[1].matchAll(/['"`]\.\/([^'"`$?]+)/g)].map(m => m[1]);
+    assert.ok(assetPaths.includes('js/pinyin.js'), 'sw.js should precache js/pinyin.js');
+    for (const rel of assetPaths) {
+      if (!rel) continue;
+      assert.ok(fs.existsSync(path.join(REPO, rel)), `sw.js CORE_ASSETS references missing file: ${rel}`);
+    }
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(REPO, 'manifest.json'), 'utf8'));
+    for (const icon of manifest.icons || []) {
+      assert.ok(fs.existsSync(path.join(REPO, icon.src)), `manifest icon missing: ${icon.src}`);
+    }
+  });
+});
