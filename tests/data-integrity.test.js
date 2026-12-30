@@ -71,8 +71,14 @@ describe('repository data and PWA contract integrity', () => {
     }
 
     const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
-    const referencedIds = [...new Set([...scriptSrc.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)].map(m => m[1]))];
+    const allJsSrc = [
+      scriptSrc,
+      ...fs.readdirSync(path.join(REPO, 'js'))
+        .filter(f => f.endsWith('.js'))
+        .map(f => fs.readFileSync(path.join(REPO, 'js', f), 'utf8')),
+    ].join('\n');
+    const referencedIds = [...new Set([...allJsSrc.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)].map(m => m[1]))];
     const missingIds = referencedIds.filter(id => !htmlIds.has(id));
-    assert.deepEqual(missingIds, [], `script.js references IDs missing from index.html: ${missingIds.join(', ')}`);
+    assert.deepEqual(missingIds, [], `JS references IDs missing from index.html: ${missingIds.join(', ')}`);
   });
 });
