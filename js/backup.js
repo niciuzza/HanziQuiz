@@ -5,7 +5,7 @@ export function isPlainObject(v){
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
-export function buildBackupPayload({ build, words, statsMap, srsMap, chapterProgress, settings }, now = new Date()){
+export function buildBackupPayload({ build, words, statsMap, srsMap, chapterProgress, activityMap, settings }, now = new Date()){
   return {
     app: 'HanZi Quiz',
     schemaVersion: 1,
@@ -15,13 +15,14 @@ export function buildBackupPayload({ build, words, statsMap, srsMap, chapterProg
     statsMap,
     srsMap,
     chapterProgress,
+    activityMap: isPlainObject(activityMap) ? activityMap : {},
     settings,
   };
 }
 
 export function validateBackupPayload(data){
   if (!isPlainObject(data)) return { ok: false, error: 'Backup file must contain a JSON object.' };
-  const hasKnownKey = ['words', 'statsMap', 'srsMap', 'chapterProgress'].some(k => k in data);
+  const hasKnownKey = ['words', 'statsMap', 'srsMap', 'chapterProgress', 'activityMap'].some(k => k in data);
   if (!hasKnownKey) return { ok: false, error: 'This file does not look like a HanZi Quiz backup.' };
   if ('words' in data) {
     if (!Array.isArray(data.words)) return { ok: false, error: 'Invalid "words" field in backup.' };
@@ -34,6 +35,7 @@ export function validateBackupPayload(data){
   if ('statsMap' in data && !isPlainObject(data.statsMap)) return { ok: false, error: 'Invalid "statsMap" field in backup.' };
   if ('srsMap' in data && !isPlainObject(data.srsMap)) return { ok: false, error: 'Invalid "srsMap" field in backup.' };
   if ('chapterProgress' in data && !isPlainObject(data.chapterProgress)) return { ok: false, error: 'Invalid "chapterProgress" field in backup.' };
+  if ('activityMap' in data && !isPlainObject(data.activityMap)) return { ok: false, error: 'Invalid "activityMap" field in backup.' };
   if ('settings' in data && !isPlainObject(data.settings)) return { ok: false, error: 'Invalid "settings" field in backup.' };
   return { ok: true };
 }

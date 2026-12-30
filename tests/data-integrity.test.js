@@ -69,5 +69,10 @@ describe('repository data and PWA contract integrity', () => {
     for (const icon of manifest.icons || []) {
       assert.ok(fs.existsSync(path.join(REPO, icon.src)), `manifest icon missing: ${icon.src}`);
     }
+
+    const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
+    const referencedIds = [...new Set([...scriptSrc.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)].map(m => m[1]))];
+    const missingIds = referencedIds.filter(id => !htmlIds.has(id));
+    assert.deepEqual(missingIds, [], `script.js references IDs missing from index.html: ${missingIds.join(', ')}`);
   });
 });

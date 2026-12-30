@@ -10,12 +10,14 @@ describe('JSON backup helpers', () => {
       statsMap: { '你好::hello': { correct: 2, wrong: 0, dontknow: 0 } },
       srsMap: { '你好::hello': { intervalIndex: 1, nextReviewAt: 123456, lastRatedAt: 100000 } },
       chapterProgress: { ES1: 4 },
-      settings: { theme: 'dark' },
+      activityMap: { '2026-12-30': 14 },
+      settings: { theme: 'dark', palette: 'pastel' },
     }, new Date('2026-12-30T12:00:00.000Z'));
 
     assert.equal(payload.app, 'HanZi Quiz');
     assert.equal(payload.schemaVersion, 1);
     assert.equal(payload.exportedAt, '2026-12-30T12:00:00.000Z');
+    assert.deepEqual(payload.activityMap, { '2026-12-30': 14 });
     assert.deepEqual(validateBackupPayload(payload), { ok: true });
   });
 
@@ -28,6 +30,7 @@ describe('JSON backup helpers', () => {
     assert.equal(validateBackupPayload({ statsMap: [] }).ok, false);
     assert.equal(validateBackupPayload({ srsMap: 'bad' }).ok, false);
     assert.equal(validateBackupPayload({ chapterProgress: null }).ok, false);
+    assert.equal(validateBackupPayload({ activityMap: [] }).ok, false);
   });
 
   it('normalizes imported custom words and defaults empty tags to untagged', () => {

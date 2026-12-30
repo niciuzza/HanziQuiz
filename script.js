@@ -9,6 +9,7 @@ import {
   isPlainObject, buildBackupPayload as createBackupPayload,
   validateBackupPayload, normalizeImportedWords,
 } from './js/backup.js';
+import { formatDateKey, computeCheckinStats, buildHeatmapWeeks } from './js/activity.js';
 
 const STORAGE_KEY = 'hsk-vocab-words';
 const STATS_KEY = 'hsk-vocab-stats';
@@ -20,6 +21,7 @@ const HARD_MODE_KEY = 'hsk-vocab-hard-mode';
 const LOOKALIKE_KEY = 'hsk-vocab-lookalike-choices';
 const HANZI_FONT_KEY = 'hsk-vocab-hanzi-font';
 const SRS_KEY = 'hsk-vocab-srs';
+const ACTIVITY_KEY = 'hsk-vocab-activity';
 const FLASHCARD_SESSION_KEY = 'hsk-vocab-flashcard-session';
 const LAST_STUDY_MODE_KEY = 'hsk-vocab-last-study-mode'; // 'quiz' or 'flashcards' — which resumable session to prefer on load if both exist
 const CHAPTER_PROGRESS_KEY = 'hsk-vocab-chapter-progress'; // { [listTag]: chapterNumber } — "studied through chapter N", set explicitly in Settings/end-of-session, never inferred from whatever's browsed in the picker
@@ -73,9 +75,11 @@ let strokeAnimSpeed = 1;
 // if given, fires once loading resolves either way, so a caller can show/hide its own
 // surrounding UI (e.g. replay/speed controls) in step with the animation itself actually being
 // available.
-function renderStrokeAnimation(container, w, onDone){
+function renderStrokeAnimation(container, w, onDone, opts = {}){
   container.innerHTML = '';
   container._word = w; // remembered so a replay button can re-invoke this same render later
+  container._animOpts = opts;
+  container.classList.toggle('stroke-anim-large', !!opts.large);
   const myToken = (container._hwToken = (container._hwToken || 0) + 1); // guards rapid re-invocation (double clicks, fast card advances)
   loadHanziWriter().then((ok) => {
     if (container._hwToken !== myToken) return; // superseded by a newer call — drop this stale result
@@ -86,6 +90,19 @@ function renderStrokeAnimation(container, w, onDone){
     const outlineColor = style.getPropertyValue('--border').trim() || '#e2e8f0';
     const highlightColor = style.getPropertyValue('--accent-solid').trim() || '#4f46e5';
     const chars = Array.from(w.c);
+    let charSize = 90;
+    if (opts.large) {
+      const parentRect = container.parentElement ? container.parentElement.getBoundingClientRect().width : 0;
+      const avail = Math.max(220, (container.getBoundingClientRect().width || parentRect || 340) - 8);
+      if (chars.length === 1) {
+        charSize = Math.max(210, Math.min(300, Math.round(avail)));
+      } else {
+        const cols = Math.min(chars.length, avail >= 440 ? 3 : 2);
+        const gap = 12;
+        charSize = Math.max(128, Math.min(220, Math.floor((avail - gap * (cols - 1)) / cols)));
+      }
+    }
+    const pad = Math.max(5, Math.round(charSize / 18));
     // one syllable per character in the normal case (that's what spacedPinyin is for) — but
     // fall back to blank rather than a mismatched syllable if a word's pinyin doesn't split
     // cleanly 1:1 (e.g. a phrase entry with punctuation)
@@ -98,6 +115,7 @@ function renderStrokeAnimation(container, w, onDone){
       pair.className = 'stroke-anim-pair';
       const box = document.createElement('div');
       box.className = 'stroke-anim-char';
+      box.style.width = box.style.height = `${charSize}px`;
       pair.appendChild(box);
       const pinyinEl = document.createElement('span');
       pinyinEl.className = 'stroke-anim-pinyin';
@@ -109,13 +127,14 @@ function renderStrokeAnimation(container, w, onDone){
         // punctuation / Latin letters (e.g. T恤, 法(国), ……的时候) have no stroke data — render
         // as static text rather than firing a guaranteed 404 against the CDN
         box.classList.add('stroke-anim-static');
+        box.style.fontSize = `${Math.round(charSize * 0.44)}px`;
         box.textContent = ch;
         entry.failed = true;
       } else {
         appendMizigeGrid(box);
         try {
           entry.writer = HanziWriter.create(box, ch, {
-            width: 90, height: 90, padding: 5,
+            width: charSize, height: charSize, padding: pad,
             strokeColor, radicalColor: highlightColor, outlineColor,
             strokeAnimationSpeed: strokeAnimSpeed, delayBetweenStrokes: 300, strokeFadeDuration: 200,
             showOutline: true,
@@ -125,10 +144,12 @@ function renderStrokeAnimation(container, w, onDone){
       }
       return entry;
     });
-    const meaningEl = document.createElement('p');
-    meaningEl.className = 'stroke-anim-meaning';
-    meaningEl.textContent = w.m;
-    container.appendChild(meaningEl);
+    if (!opts.hideMeaning) {
+      const meaningEl = document.createElement('p');
+      meaningEl.className = 'stroke-anim-meaning';
+      meaningEl.textContent = w.m;
+      container.appendChild(meaningEl);
+    }
     const hasAnimatable = entries.some(e => e.writer && !e.failed);
     // plays entries[i] to completion, then entries[i+1], and so on; a char whose data failed
     // to load is skipped rather than animated (never fires, would otherwise stall the sequence
@@ -159,21 +180,6 @@ function renderStrokeAnimation(container, w, onDone){
 // recognisable. The point of this mode is recalling which strokes a character has and in what
 // order, not hitting them to the pixel, so the test is loosened.
 const QUIZ_LENIENCY = 1.6;
-// The boxes on the card only hold finished characters — the writing itself happens in the
-// overlay — so they are sized to keep the whole word on one line and the card compact, rather
-// than to be drawn in. A four-character idiom gets four smaller boxes, not a card four boxes tall.
-const QUIZ_BOX_GAP = 8;
-const QUIZ_BOX_BORDER = 4; // the 2px dashed border on each side of .stroke-quiz-char
-const QUIZ_BOX_MIN = 62;
-const QUIZ_BOX_MAX = 110;
-function quizBoxSize(container, charCount){
-  const avail = container.getBoundingClientRect().width || 320;
-  // the size is the SVG's, and the box wears a 2px dashed border outside it, so each box takes
-  // QUIZ_BOX_BORDER more room than it is told to be. One extra gap on top: a row that comes to
-  // exactly the available width still wraps its last box onto a line of its own.
-  const fits = Math.floor((avail - QUIZ_BOX_GAP * charCount) / charCount) - QUIZ_BOX_BORDER;
-  return Math.max(QUIZ_BOX_MIN, Math.min(QUIZ_BOX_MAX, fits));
-}
 function quizWriterOptions(size){
   return {
     width: size, height: size, padding: Math.round(size / 18),
@@ -182,13 +188,9 @@ function quizWriterOptions(size){
     leniency: QUIZ_LENIENCY,
   };
 }
-// Where the answering actually happens. Tapping a box on the card opens that character here, in
-// whichever of the two input modes is selected, and the finished character drops back into the
-// box. Closing without finishing leaves the card as it was, so a box can be reopened and retried.
-//
-// Drawing tests the strokes; typing the pinyin tests the reading. They are different questions,
-// so typing mode hides the pinyin the card would otherwise be showing — with it on screen the
-// answer would just be there to copy.
+// Inline Write Mode: draws directly on the cream 米字格 canvas on the Write screen (or types
+// characters in typing mode), with a multi-character slot strip above the canvas for 2+ char
+// words and a Preview button (counts as needing a hint once per character).
 const WRITING_INPUT_KEY = 'hsk-vocab-writing-input';
 let writingInputMode = 'draw';
 try { if (localStorage.getItem(WRITING_INPUT_KEY) === 'type') writingInputMode = 'type'; } catch (e) {}
@@ -201,113 +203,219 @@ const MIZIGE_GRID_HTML = '<svg class="mizige-grid" aria-hidden="true" viewBox="0
 function appendMizigeGrid(box){
   box.insertAdjacentHTML('afterbegin', MIZIGE_GRID_HTML);
 }
-let writingZoomOnClose = null;
-let writingZoomState = null;
-let writingZoomReturnFocus = null;
-let writingZoomPreviewToken = 0;
+let inlineWriteToken = 0;
+let inlineWriteCleanup = null;
+let inlineWriteForKey = null;
 
-function openWritingZoom(ch, syllable, meaning, onMistake, onComplete, onError){
-  writingZoomReturnFocus = document.activeElement;
-  writingZoomState = { ch, syllable: syllable || '', meaning: meaning || '', onMistake, onComplete, onError };
-  document.getElementById('writingZoom').classList.remove('hidden');
-  renderWritingZoom();
-  const closeBtn = document.getElementById('writingZoomCloseBtn');
-  if (closeBtn && closeBtn.focus) closeBtn.focus();
+function teardownInlineWrite(){
+  inlineWriteToken++;
+  inlineWriteForKey = null;
+  if (inlineWriteCleanup) {
+    inlineWriteCleanup();
+    inlineWriteCleanup = null;
+  }
+  const box = document.getElementById('writeCanvasBox');
+  if (box) box.innerHTML = '';
 }
 function setWritingInputMode(mode){
   writingInputMode = mode === 'type' ? 'type' : 'draw';
   try { localStorage.setItem(WRITING_INPUT_KEY, writingInputMode); } catch (e) {}
-  closeWritingZoom(); // the panel only exists for drawing
+  teardownInlineWrite();
   if (screen === 'flashcards') renderFlashcard();
 }
-function renderWritingZoom(){
-  const st = writingZoomState;
-  if (!st) return;
-  if (writingZoomOnClose) { writingZoomOnClose(); writingZoomOnClose = null; }
-  const box = document.getElementById('writingZoomBox');
-  const previewBtn = document.getElementById('writingZoomPreviewBtn');
-  const noteEl = document.getElementById('writingZoomNote');
-  box.innerHTML = '';
-  document.getElementById('writingZoomPrompt').textContent =
-    [st.syllable, st.meaning].filter(Boolean).join(' · ');
+function startInlineWriteQuiz(w){
+  teardownInlineWrite();
+  const myToken = ++inlineWriteToken;
+  const idxAtStart = flashcardIndex;
+  inlineWriteForKey = statKey(w.c, w.m);
 
-  // square, as large as the panel allows once the header and the note have taken their share
-  const size = Math.round(Math.min(box.getBoundingClientRect().width || 320, window.innerHeight - 260));
+  const slotsEl = document.getElementById('writeCharSlots');
+  const box = document.getElementById('writeCanvasBox');
+  const statusEl = document.getElementById('writeCanvasStatus');
+  const previewBtn = document.getElementById('writePreviewBtn');
+
+  slotsEl.innerHTML = '';
+  slotsEl.classList.add('hidden');
+  box.innerHTML = '';
+  const cardEl = document.getElementById('writeCanvasCard');
+  const cardWidth = cardEl ? cardEl.getBoundingClientRect().width : 0;
+  const size = Math.max(210, Math.min(300, Math.round((cardWidth || 336) - 36)));
   box.style.width = box.style.height = `${size}px`;
   appendMizigeGrid(box);
-  const style = getComputedStyle(document.documentElement);
-  let writer = null;
-  try {
-    writer = HanziWriter.create(box, st.ch, {
-      ...quizWriterOptions(size),
-      strokeColor: style.getPropertyValue('--text-primary').trim() || '#0f172a',
-      radicalColor: style.getPropertyValue('--accent-solid').trim() || '#4f46e5',
-      outlineColor: style.getPropertyValue('--border').trim() || '#e2e8f0',
-      drawingColor: style.getPropertyValue('--accent-solid').trim() || '#4f46e5',
-      strokeAnimationSpeed: strokeAnimSpeed,
-      delayBetweenStrokes: 260,
-      onLoadCharDataError: () => { closeWritingZoom(); if (st.onError) st.onError(); },
-    });
-  } catch (e) { closeWritingZoom(); if (st.onError) st.onError(); return; }
+  statusEl.textContent = 'Loading stroke guide…';
+  previewBtn.classList.remove('hidden');
+  previewBtn.disabled = true;
+  previewBtn.textContent = '👁 Preview';
 
-  let isPreviewing = false;
-  let previewUsed = false;
-  function startDrawQuiz(){
-    isPreviewing = false;
-    writingZoomPreviewToken++;
-    previewBtn.textContent = '👁 Preview';
-    noteEl.textContent = 'Draw the character — tap Preview to watch the stroke order first.';
-    try { writer.hideCharacter({ duration: 0 }); } catch (e) {}
-    writer.quiz({
-      onMistake: () => { if (st.onMistake) st.onMistake(); },
-      onComplete: () => finishWritingZoom(),
-    });
-  }
-  previewBtn.onclick = () => {
-    if (writingZoomState !== st) return;
-    if (isPreviewing) {
-      startDrawQuiz();
+  loadHanziWriter().then((ok) => {
+    if (inlineWriteToken !== myToken) return;
+    if (!ok || !window.HanziWriter) {
+      statusEl.textContent = 'Offline — practice on paper, then tap Show the answer';
+      previewBtn.classList.add('hidden');
       return;
     }
-    // Option A: previewing before drawing counts as needing a hint (recorded as writeWrong) so
-    // writing-practice stats reflect unaided recall, while still letting the learner practice
-    if (!previewUsed) {
-      previewUsed = true;
-      if (st.onMistake) st.onMistake();
+
+    const chars = Array.from(w.c);
+    const syllables = spacedPinyin(w.p).split(' ');
+    const hanziIndices = chars.map((ch, i) => (IS_HANZI.test(ch) ? i : -1)).filter((i) => i !== -1);
+    if (hanziIndices.length === 0) {
+      statusEl.textContent = 'Tap Show the answer to view this word';
+      previewBtn.classList.add('hidden');
+      return;
     }
-    isPreviewing = true;
-    try { writer.cancelQuiz(); } catch (e) {}
-    previewBtn.textContent = 'Start drawing';
-    noteEl.textContent = 'Watch the stroke order — drawing starts right after.';
-    const myToken = ++writingZoomPreviewToken;
-    writer.animateCharacter({
-      onComplete: () => {
-        if (writingZoomState !== st || !isPreviewing || writingZoomPreviewToken !== myToken) return;
-        setTimeout(() => {
-          if (writingZoomState !== st || !isPreviewing || writingZoomPreviewToken !== myToken) return;
-          startDrawQuiz();
-        }, 450);
-      },
-    });
-  };
-  writingZoomOnClose = () => {
-    writingZoomPreviewToken++;
-    previewBtn.onclick = null;
-    try { writer.cancelQuiz(); } catch (e) {}
-  };
-  startDrawQuiz();
+
+    const slotEls = [];
+    if (chars.length > 1) {
+      slotsEl.classList.remove('hidden');
+      chars.forEach((ch) => {
+        const pill = document.createElement('span');
+        pill.className = IS_HANZI.test(ch) ? 'write-slot-pill' : 'write-slot-pill static';
+        pill.textContent = IS_HANZI.test(ch) ? '' : (ch === '〇' ? '' : ch);
+        slotsEl.appendChild(pill);
+        slotEls.push(pill);
+      });
+    }
+
+    let totalMistakes = 0;
+    let quizzedCount = 0;
+    let activeWriter = null;
+    let previewToken = 0;
+    inlineWriteCleanup = () => {
+      previewToken++;
+      previewBtn.onclick = null;
+      if (activeWriter) {
+        try { activeWriter.cancelQuiz(); } catch (e) {}
+        activeWriter = null;
+      }
+    };
+
+    const style = getComputedStyle(document.documentElement);
+    const strokeColor = style.getPropertyValue('--text-primary').trim() || '#3A2E28';
+    const outlineColor = style.getPropertyValue('--border-strong').trim() || '#D3C3B5';
+    const highlightColor = style.getPropertyValue('--accent-solid').trim() || '#E89A78';
+
+    function quizCharAt(step){
+      if (inlineWriteToken !== myToken) return;
+      if (step >= chars.length) {
+        activeWriter = null;
+        if (quizzedCount > 0 && flashcardIndex === idxAtStart && !flashcardRevealed) {
+          statusEl.textContent = totalMistakes === 0 ? 'Great! Wrote it cleanly ✨' : 'Finished! Moving to next…';
+          previewBtn.classList.add('hidden');
+          setTimeout(() => {
+            if (inlineWriteToken !== myToken || flashcardIndex !== idxAtStart || flashcardRevealed) return;
+            rateWritingAndAdvance(totalMistakes === 0);
+          }, 750);
+        }
+        return;
+      }
+      const ch = chars[step];
+      if (!IS_HANZI.test(ch)) {
+        quizCharAt(step + 1);
+        return;
+      }
+
+      slotEls.forEach((el, i) => el.classList.toggle('active', i === step));
+      box.innerHTML = '';
+      appendMizigeGrid(box);
+
+      let writer = null;
+      try {
+        writer = HanziWriter.create(box, ch, {
+          ...quizWriterOptions(size),
+          strokeColor,
+          radicalColor: highlightColor,
+          outlineColor,
+          drawingColor: highlightColor,
+          strokeAnimationSpeed: strokeAnimSpeed,
+          delayBetweenStrokes: 260,
+          onLoadCharDataError: () => {
+            if (inlineWriteToken !== myToken) return;
+            if (slotEls[step]) slotEls[step].classList.remove('active');
+            quizCharAt(step + 1);
+          },
+        });
+      } catch (e) {
+        if (slotEls[step]) slotEls[step].classList.remove('active');
+        quizCharAt(step + 1);
+        return;
+      }
+      activeWriter = writer;
+
+      let isPreviewing = false;
+      let previewUsed = false;
+      const syl = chars.length === syllables.length ? syllables[step] : '';
+      const charPos = hanziIndices.indexOf(step) + 1;
+      const baseStatus = hanziIndices.length > 1
+        ? `Character ${charPos} of ${hanziIndices.length}${syl ? ` · ${syl}` : ''}`
+        : 'Draw the character';
+
+      function beginDraw(){
+        if (inlineWriteToken !== myToken) return;
+        isPreviewing = false;
+        previewToken++;
+        previewBtn.classList.remove('hidden');
+        previewBtn.disabled = false;
+        previewBtn.textContent = '👁 Preview';
+        statusEl.textContent = baseStatus;
+        try { writer.hideOutline({ duration: 0 }); } catch (e) {}
+        try { writer.hideCharacter({ duration: 0 }); } catch (e) {}
+        writer.quiz({
+          onMistake: () => { totalMistakes++; },
+          onComplete: () => {
+            if (inlineWriteToken !== myToken) return;
+            quizzedCount++;
+            if (slotEls[step]) {
+              slotEls[step].textContent = ch;
+              slotEls[step].classList.remove('active');
+              slotEls[step].classList.add('done');
+            }
+            setTimeout(() => {
+              if (inlineWriteToken !== myToken) return;
+              quizCharAt(step + 1);
+            }, 420);
+          },
+        });
+      }
+
+      previewBtn.onclick = () => {
+        if (inlineWriteToken !== myToken) return;
+        if (isPreviewing) {
+          beginDraw();
+          return;
+        }
+        // Option A: previewing before drawing counts as needing a hint once per character
+        // so writing-practice stats reflect unaided recall.
+        if (!previewUsed) {
+          previewUsed = true;
+          totalMistakes++;
+        }
+        isPreviewing = true;
+        try { writer.cancelQuiz(); } catch (e) {}
+        try { writer.showOutline({ duration: 0 }); } catch (e) {}
+        previewBtn.textContent = 'Start drawing';
+        statusEl.textContent = 'Watch the stroke order — drawing starts next';
+        const pTok = ++previewToken;
+        writer.animateCharacter({
+          onComplete: () => {
+            if (inlineWriteToken !== myToken || !isPreviewing || previewToken !== pTok) return;
+            setTimeout(() => {
+              if (inlineWriteToken !== myToken || !isPreviewing || previewToken !== pTok) return;
+              beginDraw();
+            }, 450);
+          },
+        });
+      };
+
+      beginDraw();
+    }
+
+    quizCharAt(0);
+  });
 }
+
 // Typing mode asks the same question the drawing test asks — produce the characters — with a
-// keyboard instead of a fingertip, so it wants a Chinese input method on the device. The word is
-// asked in one go rather than character by character, and the pinyin stays on the card, where it
-// is the cue it has always been rather than the answer.
-//
-// Checking scores the attempt (right first time counts as written correctly, matching the
-// drawing test) and then shows the answer, so a wrong guess is worth something: the character
-// the learner was reaching for is right there, animated, before the next word.
+// keyboard instead of a fingertip, so it wants a Chinese input method on the device.
 let flashcardTypeChecked = false;
-// every way into a card clears the typed answer — keying off the word alone would carry a
-// previous attempt into the same word met a second time
 function resetFlashcardTyping(){
   flashcardTypeChecked = false;
   const input = document.getElementById('flashcardTypeInput');
@@ -325,145 +433,11 @@ function submitTypedCharacters(e){
   if (!typed) { msg.textContent = 'Type the characters first.'; return; }
   const correct = typed === w.c.replace(/\s+/g, '');
   bumpStat(w.c, w.m, correct ? 'writeCorrect' : 'writeWrong');
+  recordActivity();
   msg.textContent = correct ? '' : `Not quite — you wrote ${input.value.trim()}`;
   msg.classList.toggle('ok', correct);
   flashcardTypeChecked = true;
-  revealFlashcard(); // the answer, with its stroke animation, is the point of checking
-}
-// a beat to see the finished character before the panel gets out of the way — which also keeps
-// the teardown of the SVG out of HanziWriter's own completion callback
-function finishWritingZoom(){
-  const st = writingZoomState;
-  setTimeout(() => { closeWritingZoom(); if (st && st.onComplete) st.onComplete(); }, 450);
-}
-function closeWritingZoom(){
-  if (writingZoomOnClose) { writingZoomOnClose(); writingZoomOnClose = null; }
-  writingZoomState = null;
-  document.getElementById('writingZoom').classList.add('hidden');
-  document.getElementById('writingZoomBox').innerHTML = '';
-  const prev = writingZoomReturnFocus;
-  writingZoomReturnFocus = null;
-  if (prev && prev.isConnected && prev.focus) prev.focus();
-}
-
-function renderStrokeQuiz(container, w, onWordDone, onReady){
-  container.innerHTML = '';
-  container._word = w;
-  const myToken = (container._hwToken = (container._hwToken || 0) + 1);
-  loadHanziWriter().then((ok) => {
-    if (container._hwToken !== myToken) return;
-    if (!ok || !window.HanziWriter) { container.classList.add('hidden'); if (onReady) onReady(false); return; }
-    container.classList.remove('hidden');
-    const style = getComputedStyle(document.documentElement);
-    const strokeColor = style.getPropertyValue('--text-primary').trim() || '#0f172a';
-    const outlineColor = style.getPropertyValue('--border').trim() || '#e2e8f0';
-    const highlightColor = style.getPropertyValue('--accent-solid').trim() || '#4f46e5';
-    const chars = Array.from(w.c);
-    const syllables = spacedPinyin(w.p).split(' ');
-    const rowEl = document.createElement('div');
-    rowEl.className = 'stroke-anim-row stroke-quiz-row';
-    container.appendChild(rowEl);
-    const size = quizBoxSize(container, chars.length);
-    // no meaning caption here, unlike the demo — the card's own prompt (flashcardRevealInfo)
-    // is already showing meaning+pinyin while the learner writes
-    const entries = chars.map((ch, i) => {
-      const pair = document.createElement('div');
-      pair.className = 'stroke-anim-pair';
-      const box = document.createElement('div');
-      box.className = 'stroke-anim-char stroke-quiz-char';
-      box.style.width = box.style.height = `${size}px`;
-      pair.appendChild(box);
-      const pinyinEl = document.createElement('span');
-      pinyinEl.className = 'stroke-anim-pinyin';
-      pinyinEl.textContent = chars.length === syllables.length ? syllables[i] : '';
-      pair.appendChild(pinyinEl);
-      rowEl.appendChild(pair);
-      const entry = { writer: null, box, ch, failed: false, index: i };
-      if (!IS_HANZI.test(ch)) {
-        // non-hanzi characters (punctuation, parentheses, Latin letters, 〇) cannot be stroke-quizzed;
-        // show punctuation/Latin scaffolding in place, but don't spoil Chinese numeral 〇 before reveal
-        box.classList.add('stroke-anim-static', 'stroke-quiz-static');
-        box.textContent = ch === '〇' ? '' : ch;
-        entry.failed = true;
-      } else {
-        appendMizigeGrid(box);
-        try {
-          entry.writer = HanziWriter.create(box, ch, {
-            ...quizWriterOptions(size),
-            strokeColor, radicalColor: highlightColor, outlineColor, drawingColor: highlightColor,
-            onLoadCharDataError: () => {
-              if (container._hwToken !== myToken) return;
-              entry.failed = true;
-              entry.writer = null;
-              box.classList.add('stroke-anim-missing');
-              if (activeIndex === i) { deactivateEntry(entry); quizFrom(i + 1); }
-            },
-          });
-        } catch (e) { box.classList.add('stroke-anim-missing'); entry.failed = true; }
-      }
-      return entry;
-    });
-    // drawing happens inside the flashcard, whose own click handler reveals the answer — swallow
-    // pointer events here once per container so listeners don't accumulate across cards
-    if (!container._quizEventsBound) {
-      container._quizEventsBound = true;
-      ['pointerdown', 'mousedown', 'touchstart', 'click'].forEach((evt) => {
-        container.addEventListener(evt, (e) => e.stopPropagation());
-      });
-    }
-    let totalMistakes = 0;
-    let activeIndex = -1;
-    let quizzedCount = 0;
-    function deactivateEntry(entry){
-      entry.box.classList.remove('stroke-quiz-active');
-      entry.box.removeAttribute('role');
-      entry.box.removeAttribute('tabindex');
-      entry.box.onclick = null;
-      entry.box.onkeydown = null;
-    }
-    // The boxes on the card are the answer sheet, not the writing surface: a card-sized box is
-    // too small to draw a dozen strokes in with a fingertip, and a three or four character word
-    // makes each one smaller still. Tapping the box the card is waiting on opens it full-size,
-    // and the finished character drops back into the box on the card.
-    function quizFrom(i){
-      if (container._hwToken !== myToken) return; // container reused for another card — stop
-      if (i >= entries.length) {
-        activeIndex = -1;
-        if (quizzedCount > 0 && onWordDone) onWordDone(totalMistakes);
-        return;
-      }
-      const entry = entries[i];
-      if (!entry.writer || entry.failed) { quizFrom(i + 1); return; } // skip non-hanzi or failed char
-      activeIndex = i;
-      entry.box.classList.add('stroke-quiz-active');
-      entry.box.setAttribute('role', 'button');
-      entry.box.tabIndex = 0;
-      const open = () => {
-        openWritingZoom(entry.ch, syllables[i] || '', w.m, () => { totalMistakes++; }, () => {
-          if (container._hwToken !== myToken) return; // card moved on while the overlay was up
-          quizzedCount++;
-          entry.writer.showCharacter();
-          deactivateEntry(entry);
-          quizFrom(i + 1);
-        }, () => {
-          if (container._hwToken !== myToken) return;
-          entry.failed = true;
-          entry.writer = null;
-          entry.box.classList.add('stroke-anim-missing');
-          deactivateEntry(entry);
-          quizFrom(i + 1);
-        });
-      };
-      entry.box.onclick = open;
-      entry.box.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
-    }
-    if (entries.some(e => e.writer && !e.failed)) {
-      quizFrom(0);
-      if (onReady) onReady(true);
-    } else {
-      if (onReady) onReady(false);
-    }
-  });
+  revealFlashcard();
 }
 // keeps every speed toggle in the app (Word Detail + flashcard) in sync, since strokeAnimSpeed
 // is one shared preference rather than per-screen state
@@ -478,7 +452,7 @@ function setStrokeAnimSpeed(speed){
   // re-render whichever animation(s) are currently visible so the new speed takes effect
   // immediately instead of waiting for the next natural re-render
   [document.getElementById('detailStrokeAnim'), document.getElementById('flashcardStrokeAnim')].forEach((c) => {
-    if (c && c._word && !c.classList.contains('hidden')) renderStrokeAnimation(c, c._word);
+    if (c && c._word && !c.classList.contains('hidden')) renderStrokeAnimation(c, c._word, undefined, c._animOpts);
   });
 }
 
@@ -709,15 +683,14 @@ let roundMissedKeys = new Set(); // statKeys missed ("wrong" or "don't know") in
 const ROUND_SIZES = [25, 50, 100, 150, 200, 250];
 let progressTags = new Set(); // Settings' progress-list filter; empty means "all lists"
 let darkMode = false;
-let palette = 'paper'; // 'paper' | 'indigo' | 'sage'
+let palette = 'pastel'; // 'pastel' | 'indigo' | 'sage'
 let autoPlaySound = true;
 let lookAlikeChoices = false; // see loadLookAlikeChoices — opt-in harder distractors
 let hardMode = false; // when on, a character with 2+ genuinely distinct senses (see clusterSenses)
 let hanziFont = 'serif';
                        // requires selecting all of them + Submit, instead of tap-one-to-answer
-let screen = 'home'; // 'home' | 'quiz' | 'results' | 'settings' | 'addWord'
+let screen = 'home'; // 'home' | 'learningHome' | 'wordDecks' | 'myProgress' | 'quiz' | ...
 let screenBeforeSettings = 'home';
-let screenBeforeProgress = 'home';
 let screenBeforeFlashcards = 'learningHome';
 let quizAutoAdvanceTimer = null;
 // Word Detail and Component open each other freely — a word's piece, a word from that piece's
@@ -742,6 +715,7 @@ let flashcardRevealed = false;
 // checking. Session-only, like learningChapters/learningCumulative — not persisted to localStorage.
 let flashcardMode = 'char';
 let srsMap = {}; // key (c::m) -> { intervalIndex, nextReviewAt, lastRatedAt }, set only by flashcard self-ratings
+let activityMap = {}; // { "YYYY-MM-DD": count } — daily study actions for My Progress Weekly Activity chart
 
 // topic/POS taxonomy for distractor grouping — kept at top level of script.js (tools/apply-topics.js reads this line)
 const TOPICS = ['Greetings & Phrases', 'Family & People', 'Food & Drink', 'Colors', 'Numbers & Quantities', 'Time & Calendar', 'Travel & Transport', 'Places', 'Body & Health', 'Clothing & Appearance', 'School & Study', 'Work & Money', 'Nature & Weather', 'Household Objects', 'Emotions & Personality', 'Other'];
@@ -760,7 +734,7 @@ function speak(text){
   } catch (e) {}
 }
 
-/* ---------- theme & color palette (Paper / Indigo / Sage, each supporting Light & Dark) ---------- */
+/* ---------- theme & color palette (Pastel / Indigo / Sage, each supporting Light & Dark) ---------- */
 function syncMetaThemeColor(){
   const meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) return;
@@ -788,11 +762,11 @@ function toggleDarkMode(){
 }
 function loadPalette(){
   const saved = localStorage.getItem(PALETTE_KEY);
-  palette = (saved === 'indigo' || saved === 'sage') ? saved : 'paper';
+  palette = (saved === 'indigo' || saved === 'sage') ? saved : 'pastel';
   applyPalette();
 }
 function applyPalette(){
-  if (palette === 'paper') delete document.documentElement.dataset.palette;
+  if (palette === 'pastel') delete document.documentElement.dataset.palette;
   else document.documentElement.dataset.palette = palette;
   document.querySelectorAll('#paletteRow [data-palette]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.palette === palette);
@@ -800,7 +774,7 @@ function applyPalette(){
   syncMetaThemeColor();
 }
 function setPalette(next){
-  palette = (next === 'indigo' || next === 'sage') ? next : 'paper';
+  palette = (next === 'indigo' || next === 'sage') ? next : 'pastel';
   try { localStorage.setItem(PALETTE_KEY, palette); } catch (e) {}
   applyPalette();
 }
@@ -978,6 +952,33 @@ function rateFlashcard(w, rating){
   const k = statKey(w.c, w.m);
   srsMap[k] = computeNextSrs(srsMap[k], rating);
   saveSrs();
+  recordActivity();
+}
+
+/* ---------- daily activity (local YYYY-MM-DD counts for Check-in Heatmap & Weekly Activity) ---------- */
+function todayDateKey(d = new Date()){
+  return formatDateKey(d);
+}
+function loadActivity(){
+  try {
+    const raw = localStorage.getItem(ACTIVITY_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    activityMap = isPlainObject(parsed) ? parsed : {};
+  } catch (e) {
+    activityMap = {};
+  }
+}
+function saveActivity(){
+  try { localStorage.setItem(ACTIVITY_KEY, JSON.stringify(activityMap)); } catch (e) {}
+}
+function recordActivity(){
+  const key = todayDateKey();
+  activityMap[key] = (Number(activityMap[key]) || 0) + 1;
+  const keys = Object.keys(activityMap);
+  if (keys.length > 400) {
+    keys.sort().slice(0, keys.length - 400).forEach((oldKey) => { delete activityMap[oldKey]; });
+  }
+  saveActivity();
 }
 
 /* ---------- session (score + which lists/round are active, so a reload resumes the game) ---------- */
@@ -1138,14 +1139,15 @@ function resolveRoundPool(taggedPool){
 
 /* ---------- per-list accent tint (drives question card, level chip, progress bar, buttons) ---------- */
 const TINT_VARS = {
-  hsk1: { bg: '--accent-bg', solid: '--accent-solid' },
-  hsk2: { bg: '--hsk2-bg', solid: '--hsk2-solid' },
-  hsk3: { bg: '--hsk3-bg', solid: '--hsk3-solid' },
-  hsk4: { bg: '--hsk4-bg', solid: '--hsk4-solid' },
-  hsk5: { bg: '--hsk5-bg', solid: '--hsk5-solid' },
-  hsk6: { bg: '--hsk6-bg', solid: '--hsk6-solid' },
-  es: { bg: '--es-bg', solid: '--es-solid' },
-  other: { bg: '--surface-1', solid: '--accent-solid' },
+  hsk1: { bg: '--hsk1-bg', text: '--hsk1-text', solid: '--hsk1-solid' },
+  hsk2: { bg: '--hsk2-bg', text: '--hsk2-text', solid: '--hsk2-solid' },
+  hsk3: { bg: '--hsk3-bg', text: '--hsk3-text', solid: '--hsk3-solid' },
+  hsk4: { bg: '--hsk4-bg', text: '--hsk4-text', solid: '--hsk4-solid' },
+  hsk5: { bg: '--hsk5-bg', text: '--hsk5-text', solid: '--hsk5-solid' },
+  hsk6: { bg: '--hsk6-bg', text: '--hsk6-text', solid: '--hsk6-solid' },
+  es: { bg: '--es-bg', text: '--es-text', solid: '--es-solid' },
+  es2: { bg: '--es2-bg', text: '--es2-text', solid: '--es2-solid' },
+  other: { bg: '--surface-1', text: '--accent-text', solid: '--accent-solid' },
 };
 function primaryTag(tags){
   const order = ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6', 'ES1', 'ES2'];
@@ -1188,6 +1190,7 @@ function tagClass(tag){
   if (tag === 'HSK4') return 'hsk4';
   if (tag === 'HSK5') return 'hsk5';
   if (tag === 'HSK6') return 'hsk6';
+  if (tag === 'ES2') return 'es2';
   if (tag.startsWith('ES')) return 'es';
   if (tag === 'untagged') return 'other';
   return 'custom-tag';
@@ -1238,6 +1241,17 @@ function badgeHTML(tag){
   return `<span class="badge ${cls}"${style}>${escapeHTML(tag)}</span>`;
 }
 
+const DECK_ICONS = {
+  HSK1: '📖', HSK2: '🎓', HSK3: '🎋', HSK4: '🏮',
+  HSK5: '🌸', HSK6: '🏔️', ES1: '🍵', ES2: '🎒',
+};
+function countWordsByTag(){
+  const counts = new Map();
+  basePool().forEach(w => {
+    w.tags.forEach(t => counts.set(t, (counts.get(t) || 0) + 1));
+  });
+  return counts;
+}
 function renderTagOptions(){
   const tags = sortListTags(new Set(basePool().flatMap(w => w.tags)));
   document.getElementById('tagOptions').innerHTML = tags.map(t => `<option value="${escapeHTML(t)}">`).join('');
@@ -1246,16 +1260,22 @@ function renderTagOptions(){
 function renderTagRow(containerId, tags){
   const filterRow = document.getElementById(containerId);
   filterRow.innerHTML = '';
-  let prevTag = null;
+  const counts = countWordsByTag();
   tags.forEach(t => {
-    appendTagRowBreak(filterRow, t, prevTag);
-    prevTag = t;
     const btn = document.createElement('button');
-    btn.textContent = t;
+    btn.type = 'button';
     const cls = tagClass(t);
     if (cls === 'custom-tag') btn.style.setProperty('--tag-hue', tagHue(t));
+    const count = counts.get(t) || 0;
+    const icon = DECK_ICONS[t] || '📝';
+    btn.innerHTML = `<span class="deck-card-check" aria-hidden="true">✓</span>`
+      + `<span class="deck-card-icon" aria-hidden="true">${icon}</span>`
+      + `<span class="deck-card-title">${escapeHTML(t)}</span>`
+      + `<span class="deck-card-count">${count} word${count === 1 ? '' : 's'}</span>`;
     const refresh = () => {
-      btn.className = activeTags.has(t) ? `active ${cls}` : '';
+      const selected = activeTags.has(t);
+      btn.className = `deck-card ${cls}${selected ? ' active' : ''}`;
+      btn.setAttribute('aria-pressed', String(selected));
     };
     btn.onclick = () => {
       if (activeTags.has(t)) activeTags.delete(t); else activeTags.add(t);
@@ -1311,9 +1331,6 @@ function updateHomePoolCount(){
     poolCountEl.classList.remove('warning');
   }
   startBtn.disabled = taggedPool.length < 6;
-  const tv = tintOf(primaryTag([...activeTags]));
-  startBtn.style.background = `var(${tv.solid})`;
-  startBtn.style.borderColor = `var(${tv.solid})`;
   updateResumeButton();
 }
 
@@ -1474,15 +1491,21 @@ function renderChapterProgressScreen(){
 function renderLearningHome(){
   const listRow = document.getElementById('learningListRow');
   listRow.innerHTML = '';
-  let prevListTag = null;
+  const counts = countWordsByTag();
   chapterTaggedListTags().forEach(t => {
-    appendTagRowBreak(listRow, t, prevListTag);
-    prevListTag = t;
     const btn = document.createElement('button');
-    btn.textContent = t;
+    btn.type = 'button';
     const cls = tagClass(t);
     if (cls === 'custom-tag') btn.style.setProperty('--tag-hue', tagHue(t));
-    btn.className = learningList === t ? `active ${cls}` : '';
+    const count = counts.get(t) || 0;
+    const icon = DECK_ICONS[t] || '📘';
+    const selected = learningList === t;
+    btn.className = `deck-card ${cls}${selected ? ' active' : ''}`;
+    btn.setAttribute('aria-pressed', String(selected));
+    btn.innerHTML = `<span class="deck-card-check" aria-hidden="true">✓</span>`
+      + `<span class="deck-card-icon" aria-hidden="true">${icon}</span>`
+      + `<span class="deck-card-title">${escapeHTML(t)}</span>`
+      + `<span class="deck-card-count">${count} word${count === 1 ? '' : 's'}</span>`;
     btn.onclick = () => {
       if (learningList !== t) {
         learningList = t;
@@ -1539,13 +1562,6 @@ document.getElementById('learningStartBtn').onclick = () => { screenBeforeFlashc
 document.getElementById('learningQuizBtn').onclick = () => startPracticeRound(learningPool());
 document.getElementById('learningReviewDueBtn').onclick = () => { screenBeforeFlashcards = 'learningHome'; flashcardMode = 'char'; startFlashcards(studiedPoolForList(learningList).filter(isDue)); };
 document.getElementById('learningWritingBtn').onclick = () => { screenBeforeFlashcards = 'learningHome'; flashcardMode = 'writing'; startFlashcards(); };
-document.getElementById('homeModeLearningBtn').onclick = () => showScreen('learningHome');
-document.getElementById('learningModeQuizBtn').onclick = () => showScreen('home');
-document.getElementById('homeModeDecksBtn').onclick = () => showScreen('wordDecks');
-document.getElementById('learningModeDecksBtn').onclick = () => showScreen('wordDecks');
-document.getElementById('decksModeQuizBtn').onclick = () => showScreen('home');
-document.getElementById('decksModeLearningBtn').onclick = () => showScreen('learningHome');
-document.getElementById('decksModeDecksBtn').onclick = () => showScreen('wordDecks');
 
 /* ---------- Learning Mode: flashcards ---------- */
 // unlike the quiz round (whose progress is derivable from statsMap + roundKeys alone),
@@ -1594,22 +1610,30 @@ function startFlashcards(pool = learningPool()){
 }
 function renderFlashcard(){
   const card = document.getElementById('flashcardCard');
+  const writeStage = document.getElementById('writeStage');
   const doneBox = document.getElementById('flashcardDone');
-  const rateRow = document.getElementById('flashcardRateRow');
+  const rateSection = document.getElementById('flashcardRateSection');
   const writingRateRow = document.getElementById('flashcardWritingRateRow');
   const hint = document.getElementById('flashcardRevealHint');
+  const revealBtn = document.getElementById('flashcardRevealBtn');
+  const nextBtn = document.getElementById('flashcardNextBtn');
+  const progressFill = document.getElementById('flashcardProgressFill');
+
   if (flashcardIndex >= flashcardPool.length) {
+    teardownInlineWrite();
     card.classList.add('hidden');
+    writeStage.classList.add('hidden');
     hint.classList.add('hidden');
-    rateRow.classList.add('hidden');
+    rateSection.classList.add('hidden');
     writingRateRow.classList.add('hidden');
-    document.getElementById('flashcardRevealBtn').classList.add('hidden');
-    document.getElementById('flashcardNextBtn').classList.add('hidden');
-    document.getElementById('flashcardInputModeBtn').classList.add('hidden');
+    revealBtn.classList.add('hidden');
+    nextBtn.classList.add('hidden');
     doneBox.classList.remove('hidden');
+    if (progressFill) progressFill.style.width = '100%';
     document.getElementById('flashcardDoneText').textContent =
       `You've reviewed all ${flashcardPool.length} word${flashcardPool.length === 1 ? '' : 's'} in this selection.`;
     document.getElementById('flashcardPositionText').textContent = '';
+    document.getElementById('flashcardTags').innerHTML = '';
     // offer to advance the "studied through" marker (Settings > Chapter progress) only if this
     // session actually reached further than it — never offered to move it backward, and never
     // shown at all for a session with no chapter context (e.g. reviewing a mixed word list)
@@ -1630,111 +1654,125 @@ function renderFlashcard(){
     }
     return;
   }
-  card.classList.remove('hidden');
+
   doneBox.classList.add('hidden');
   const w = flashcardPool[flashcardIndex];
+  const pct = flashcardPool.length ? Math.round((flashcardIndex / flashcardPool.length) * 100) : 0;
+  if (progressFill) progressFill.style.width = `${pct}%`;
+  document.getElementById('flashcardPositionText').textContent = `${flashcardIndex + 1} / ${flashcardPool.length}`;
+
   const wordChapter = w.chapters[learningList];
-  const chapterBadge = wordChapter ? `<span class="badge">Ch ${wordChapter}</span>` : '';
+  const chapterBadge = wordChapter ? `<span class="badge other">Ch ${wordChapter}</span>` : '';
   document.getElementById('flashcardTags').innerHTML = w.tags.map(badgeHTML).join('') + chapterBadge;
-  document.getElementById('flashcardChar').textContent = w.c;
-  document.getElementById('flashcardPinyin').textContent = spacedPinyin(w.p);
-  document.getElementById('flashcardMeaning').textContent = w.m;
-  document.getElementById('flashcardSpeakBtn').onclick = (e) => { e.stopPropagation(); speak(w.c); };
-  // 'writing' mode flips which side is the front: meaning+pinyin (flashcardRevealInfo) is the
-  // prompt, shown before reveal instead of being reveal-gated — but once revealed, the stroke
-  // animation's own pinyin-per-character + meaning caption (see renderStrokeAnimation) covers
-  // the same information, so the prompt hides again post-reveal rather than sitting there
-  // duplicated. The plain-text hanzi (flashcardChar) is never shown at all in writing mode,
-  // replaced in place by the stroke animation once revealed (see flashcardStrokeAnim below) —
-  // see flashcardMode
+
   const writing = flashcardMode === 'writing';
   const typing = writing && writingInputMode === 'type';
-  const disambigEl = document.getElementById('flashcardDisambig');
   const example = findDisambiguationExample(w);
-  // the example embeds the target hanzi itself (e.g. "as in 长度" for 长) — fine to show
-  // up front in char mode where the hanzi is already visible, but in writing mode that
-  // would hand over the answer before the reveal, so gate it behind flashcardRevealed too
-  disambigEl.classList.toggle('hidden', !example || (writing && !flashcardRevealed));
-  if (example) disambigEl.innerHTML = `as in <b>${escapeHTML(example.c)}</b>`;
-  document.getElementById('flashcardChar').classList.toggle('hidden', writing);
-  document.getElementById('flashcardRevealInfo').classList.toggle('hidden', writing ? flashcardRevealed : !flashcardRevealed);
-  hint.classList.toggle('hidden', flashcardRevealed);
-  rateRow.classList.toggle('hidden', writing || !flashcardRevealed);
-  // a typed answer has already been marked right or wrong by comparison, so the self-grade
-  // buttons would score the same word twice — it gets a plain "next" instead
-  writingRateRow.classList.toggle('hidden', !writing || !flashcardRevealed || flashcardTypeChecked);
-  document.getElementById('flashcardNextBtn').classList.toggle('hidden', !flashcardTypeChecked || !flashcardRevealed);
-  // the character-font picker only makes sense where the plain-text hanzi is actually shown —
-  // hidden in writing mode entirely, since that mode never shows the plain hanzi at all
-  document.getElementById('flashcardFontPicker').classList.toggle('hidden', writing);
-  hint.textContent = !writing
-    ? 'Tap the card to reveal the answer'
-    : typing
-      ? 'Type the characters — needs a Chinese keyboard on this device'
-      : 'Tap a box to write that character';
-  document.getElementById('flashcardRevealBtn').classList.toggle('hidden', !writing || flashcardRevealed);
-  const modeBtn = document.getElementById('flashcardInputModeBtn');
-  modeBtn.classList.toggle('hidden', !writing || flashcardRevealed);
-  modeBtn.textContent = typing ? '✍️' : '⌨️';
-  modeBtn.setAttribute('aria-label', typing ? 'Switch to drawing the character' : 'Switch to typing characters');
-  const typeForm = document.getElementById('flashcardTypeForm');
-  const showTypeForm = typing && !flashcardRevealed;
-  typeForm.classList.toggle('hidden', !showTypeForm);
   const strokeAnim = document.getElementById('flashcardStrokeAnim');
   const strokeControls = document.getElementById('flashcardStrokeControls');
-  // the boxes belong to the drawing test only: no boxes in any other mode, and none in typing
-  // mode either, which asks for the whole word in one input instead
-  if (!writing || (typing && !flashcardRevealed)) {
-    strokeAnim.classList.add('hidden');
+
+  if (!writing) {
+    teardownInlineWrite();
+    strokeAnim._demoFor = null;
     strokeAnim.innerHTML = '';
     strokeAnim._hwToken = (strokeAnim._hwToken || 0) + 1;
-    strokeAnim._quizFor = null;
+
+    card.classList.remove('hidden');
+    writeStage.classList.add('hidden');
+    document.getElementById('flashcardChar').textContent = w.c;
+    document.getElementById('flashcardPinyin').textContent = spacedPinyin(w.p);
+    document.getElementById('flashcardMeaning').textContent = w.m;
+    document.getElementById('flashcardSpeakBtn').onclick = (e) => { e.stopPropagation(); speak(w.c); };
+    const disambigEl = document.getElementById('flashcardDisambig');
+    disambigEl.classList.toggle('hidden', !example);
+    if (example) disambigEl.innerHTML = `as in <b>${escapeHTML(example.c)}</b>`;
+
+    document.getElementById('flashcardRevealInfo').classList.toggle('hidden', !flashcardRevealed);
+    document.getElementById('flashcardFlipCta').classList.toggle('hidden', flashcardRevealed);
+    rateSection.classList.toggle('hidden', !flashcardRevealed);
+    writingRateRow.classList.add('hidden');
+    revealBtn.classList.add('hidden');
+    nextBtn.classList.add('hidden');
+    hint.classList.add('hidden');
+    return;
+  }
+
+  // Inline Write Mode
+  card.classList.add('hidden');
+  writeStage.classList.remove('hidden');
+  rateSection.classList.add('hidden');
+
+  document.getElementById('writePromptPinyin').textContent = spacedPinyin(w.p);
+  document.getElementById('writePromptMeaning').textContent = w.m;
+  const writeDisambig = document.getElementById('writePromptDisambig');
+  writeDisambig.classList.toggle('hidden', !example || !flashcardRevealed);
+  if (example) writeDisambig.innerHTML = `as in <b>${escapeHTML(example.c)}</b>`;
+  document.getElementById('writeSpeakBtn').onclick = () => speak(w.c);
+
+  const modeBtn = document.getElementById('flashcardInputModeBtn');
+  modeBtn.classList.toggle('hidden', flashcardRevealed);
+  modeBtn.textContent = typing ? '✍️' : '⌨️';
+  modeBtn.setAttribute('aria-label', typing ? 'Switch to drawing the character' : 'Switch to typing characters');
+
+  const canvasCard = document.getElementById('writeCanvasCard');
+  const slotsEl = document.getElementById('writeCharSlots');
+  const typeForm = document.getElementById('flashcardTypeForm');
+  const revealCard = document.getElementById('writeRevealCard');
+  const fallbackEl = document.getElementById('writeOfflineFallback');
+
+  if (!flashcardRevealed) {
     strokeAnim._demoFor = null;
+    strokeAnim.innerHTML = '';
+    strokeAnim._hwToken = (strokeAnim._hwToken || 0) + 1;
     strokeControls.classList.add('hidden');
-  } else if (!flashcardRevealed) {
-    // drawing mode before the reveal: the boxes are the answer sheet, each one tapped to open
-    // the writing panel (see renderStrokeQuiz). Keyed on the word so repeat render passes don't
-    // wipe a half-finished word out from under them.
-    const key = statKey(w.c, w.m);
-    if (strokeAnim._quizFor !== key) {
-      strokeAnim._quizFor = key;
-      strokeAnim._demoFor = null;
-      strokeControls.classList.add('hidden'); // replay/speed belong to the demo, not the quiz
-      startWritingQuiz(strokeAnim, w);
+    revealCard.classList.add('hidden');
+    writingRateRow.classList.add('hidden');
+    nextBtn.classList.add('hidden');
+    revealBtn.classList.remove('hidden');
+
+    if (typing) {
+      teardownInlineWrite();
+      canvasCard.classList.add('hidden');
+      slotsEl.classList.add('hidden');
+      typeForm.classList.remove('hidden');
+      hint.textContent = 'Type the characters — needs a Chinese keyboard on this device';
+      hint.classList.remove('hidden');
+    } else {
+      typeForm.classList.add('hidden');
+      hint.classList.add('hidden');
+      canvasCard.classList.remove('hidden');
+      const key = statKey(w.c, w.m);
+      if (inlineWriteForKey !== key) {
+        startInlineWriteQuiz(w);
+      }
     }
   } else {
-    // writing && revealed (either from revealFlashcard() or resuming a saved revealed session
-    // after a page reload): show the stroke-order answer demo, falling back to plain hanzi +
-    // pinyin/meaning if HanziWriter can't load (e.g. offline) so the card never renders blank
+    teardownInlineWrite();
+    canvasCard.classList.add('hidden');
+    slotsEl.classList.add('hidden');
+    typeForm.classList.add('hidden');
+    revealBtn.classList.add('hidden');
+    hint.classList.add('hidden');
+    revealCard.classList.remove('hidden');
+
+    writingRateRow.classList.toggle('hidden', flashcardTypeChecked);
+    nextBtn.classList.toggle('hidden', !flashcardTypeChecked);
+
+    document.getElementById('writeFallbackChar').textContent = w.c;
+    document.getElementById('writeFallbackPinyin').textContent = spacedPinyin(w.p);
+    document.getElementById('writeFallbackMeaning').textContent = w.m;
+
     const key = statKey(w.c, w.m);
     if (strokeAnim._demoFor !== key) {
-      strokeAnim._quizFor = null;
       strokeAnim._demoFor = key;
+      fallbackEl.classList.add('hidden');
       strokeAnim.classList.remove('hidden');
       renderStrokeAnimation(strokeAnim, w, (ok) => {
         strokeControls.classList.toggle('hidden', !ok);
-        if (!ok) {
-          document.getElementById('flashcardChar').classList.remove('hidden');
-          document.getElementById('flashcardRevealInfo').classList.remove('hidden');
-        }
-      });
+        fallbackEl.classList.toggle('hidden', ok);
+      }, { large: true, hideMeaning: true });
     }
   }
-  document.getElementById('flashcardPositionText').textContent = `${flashcardIndex + 1} / ${flashcardPool.length}`;
-}
-// scores the card automatically once every character has been drawn: a clean word (no wrong
-// strokes anywhere) counts as written correctly, anything else as wrong — no self-reporting.
-// Bails out if the learner moved on or hit reveal while the quiz was still running.
-function startWritingQuiz(container, w){
-  const idxAtStart = flashcardIndex;
-  container.classList.remove('hidden');
-  renderStrokeQuiz(container, w, (totalMistakes) => {
-    if (flashcardIndex !== idxAtStart || flashcardRevealed) return;
-    setTimeout(() => {
-      if (flashcardIndex !== idxAtStart || flashcardRevealed) return;
-      rateWritingAndAdvance(totalMistakes === 0);
-    }, 900); // beat to see the finished word before the card flips
-  });
 }
 function revealFlashcard(){
   if (flashcardRevealed || flashcardIndex >= flashcardPool.length) return;
@@ -1764,6 +1802,7 @@ function rateAndAdvance(rating){
 function rateWritingAndAdvance(correct){
   const w = flashcardPool[flashcardIndex];
   bumpStat(w.c, w.m, correct ? 'writeCorrect' : 'writeWrong');
+  recordActivity();
   nextFlashcard();
 }
 // In writing mode the card is full of things to tap — the boxes that open the writing panel,
@@ -1802,11 +1841,9 @@ function renderListFilterOptions(){
   filterRow.innerHTML = '';
   // drop selected tags that no longer exist (e.g. after deleting the last custom word with that tag)
   listFilterTags.forEach(t => { if (!tags.includes(t)) listFilterTags.delete(t); });
-  let prevTag = null;
   tags.forEach(t => {
-    appendTagRowBreak(filterRow, t, prevTag);
-    prevTag = t;
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.textContent = t;
     const cls = tagClass(t);
     if (cls === 'custom-tag') btn.style.setProperty('--tag-hue', tagHue(t));
@@ -1876,7 +1913,7 @@ function bindRowActivation(el, onActivate){
   el.setAttribute('role', 'button');
   el.tabIndex = 0;
   el.onclick = (e) => {
-    if (e.target.closest('.del-btn')) return;
+    if (e.target.closest('.del-btn, .row-mini-btn')) return;
     onActivate();
   };
   el.onkeydown = (e) => {
@@ -1893,21 +1930,28 @@ function renderWordListRows(box, filtered, emptyState, limit, onShowMore){
   const frag = document.createDocumentFragment();
   visible.forEach(w => {
     const idx = customIdxByKey.has(statKey(w.c, w.m)) ? customIdxByKey.get(statKey(w.c, w.m)) : -1;
-    const badges = w.tags.map(badgeHTML).join(' ');
+    const badges = w.tags.map(badgeHTML).join('');
     const seen = w.correct + w.wrong;
     const acc = seen > 0 ? Math.round(100 * w.correct / seen) : null;
+    const pTag = primaryTag(w.tags);
+    const pCls = pTag ? tagClass(pTag) : 'other';
+    const tileStyle = pCls === 'custom-tag' ? ` style="--tag-hue:${tagHue(pTag)}"` : '';
     const row = document.createElement('div');
-    row.className = 'word-row clickable';
+    row.className = 'word-card-row';
     row.innerHTML = `
-      <span class="char">${escapeHTML(w.c)}</span>
-      <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
-      <span class="meaning">${escapeHTML(w.m)}</span>
-      <span class="row-meta">
-        <span class="tags">${badges}</span>
-        <span class="acc">${acc !== null ? acc + '%' : 'new'}</span>
-        ${idx !== -1 ? `<button class="del-btn" data-idx="${idx}" aria-label="Delete">✕</button>` : '<span class="del-btn-spacer"></span>'}
-      </span>
+      <div class="word-tile ${pCls}"${tileStyle}>${escapeHTML(w.c)}</div>
+      <div class="word-card-body">
+        <div class="word-card-line">${escapeHTML(spacedPinyin(w.p))} · <span class="wc-meaning">${escapeHTML(w.m)}</span></div>
+        <div class="word-card-tags">${badges}<span class="wc-acc">${acc !== null ? acc + '%' : 'new'}</span></div>
+      </div>
+      <div class="word-card-actions">
+        <button type="button" class="row-mini-btn row-stroke-btn" aria-label="View stroke order and details">🖌️</button>
+        <button type="button" class="row-mini-btn row-speak-btn" aria-label="Play audio">🔊</button>
+        ${idx !== -1 ? `<button type="button" class="del-btn" data-idx="${idx}" aria-label="Delete">✕</button>` : ''}
+      </div>
     `;
+    row.querySelector('.row-stroke-btn').onclick = (e) => { e.stopPropagation(); showWordDetail(w); };
+    row.querySelector('.row-speak-btn').onclick = (e) => { e.stopPropagation(); speak(w.c); };
     bindRowActivation(row, () => showWordDetail(w));
     frag.appendChild(row);
   });
@@ -2033,18 +2077,124 @@ function progressPool(){
   return combinedPool().filter(w => progressTags.size === 0 || w.tags.some(t => progressTags.has(t)));
 }
 
-// My Progress is a hub: just counts + a link to each category's own dedicated screen (they can
-// get long — see progressWrong/progressDontKnow/progressMastered, which each own their filter row)
+// My Progress is a hub: fox banner + pastel icon cards + 7-day weekly activity bar chart
 function renderProgress(){
   const pool = progressPool();
+  const mastered = pool.filter(w => w.correct > 0).length;
   document.getElementById('progressWrongCount').textContent = pool.filter(w => w.wrong > 0).length;
   document.getElementById('progressDontKnowCount').textContent = pool.filter(w => w.dontknow > 0).length;
-  document.getElementById('progressMasteredCount').textContent = pool.filter(w => w.correct > 0).length;
+  document.getElementById('progressMasteredCount').textContent = mastered;
   document.getElementById('progressFlashcardCount').textContent = flashcardStudiedPool().length;
   document.getElementById('progressWritingCount').textContent = writingPracticePool().length;
   document.getElementById('resetProgressBtn').textContent = progressTags.size === 0
     ? 'Reset quiz & writing'
-    : `Reset quiz & writing for ${[...progressTags].join(', ')}`;
+    : `Reset (${[...progressTags].join(', ')})`;
+
+  const todayCount = Number(activityMap[todayDateKey()]) || 0;
+  document.getElementById('progressBannerStat').textContent = `🏆 ${mastered} Mastered`;
+  document.getElementById('progressBannerTitle').textContent = todayCount > 0 ? 'Keep going! ✨' : 'Ready to study?';
+
+  renderCheckinHeatmap();
+  renderWeeklyActivityChart();
+}
+function renderCheckinHeatmap(){
+  const grid = document.getElementById('checkinHeatmapGrid');
+  const monthRow = document.getElementById('checkinMonthRow');
+  const detailEl = document.getElementById('checkinDetailText');
+  if (!grid || !monthRow) return;
+
+  const stats = computeCheckinStats(activityMap);
+  document.getElementById('checkinStreakPill').textContent = `🔥 ${stats.currentStreak} day streak`;
+  document.getElementById('checkinBestPill').textContent = `🏆 Best ${stats.bestStreak}`;
+  document.getElementById('checkinDaysPill').textContent = `📅 ${stats.totalDays} day${stats.totalDays === 1 ? '' : 's'}`;
+  if (detailEl) {
+    detailEl.textContent = stats.checkedInToday
+      ? `Today · ${stats.todayCount} review${stats.todayCount === 1 ? '' : 's'}`
+      : 'Not checked in today yet — play 1 word!';
+  }
+
+  const weeks = buildHeatmapWeeks(activityMap, 52);
+  monthRow.innerHTML = '';
+  grid.innerHTML = '';
+
+  const monthFrag = document.createDocumentFragment();
+  const gridFrag = document.createDocumentFragment();
+  let selectedCell = null;
+
+  weeks.forEach((week) => {
+    const mSlot = document.createElement('span');
+    mSlot.className = 'checkin-month-slot';
+    mSlot.textContent = week.monthLabel;
+    monthFrag.appendChild(mSlot);
+
+    const col = document.createElement('div');
+    col.className = 'checkin-week-col';
+    week.days.forEach((day) => {
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      if (day.isFuture) {
+        cell.className = 'checkin-cell is-future';
+        cell.tabIndex = -1;
+        cell.setAttribute('aria-hidden', 'true');
+      } else {
+        const desc = `${day.label} · ${day.count} review${day.count === 1 ? '' : 's'}`;
+        cell.className = `checkin-cell level-${day.level}${day.isToday ? ' is-today' : ''}`;
+        cell.title = desc;
+        cell.setAttribute('aria-label', desc);
+        cell.onclick = () => {
+          if (selectedCell) selectedCell.classList.remove('is-selected');
+          selectedCell = cell;
+          cell.classList.add('is-selected');
+          if (detailEl) detailEl.textContent = desc;
+        };
+      }
+      col.appendChild(cell);
+    });
+    gridFrag.appendChild(col);
+  });
+
+  monthRow.appendChild(monthFrag);
+  grid.appendChild(gridFrag);
+
+  const scrollEl = document.getElementById('checkinHeatmapScroll');
+  if (scrollEl && typeof scrollEl.scrollWidth === 'number') {
+    scrollEl.scrollLeft = scrollEl.scrollWidth;
+  }
+}
+function renderWeeklyActivityChart(){
+  const chart = document.getElementById('weeklyActivityChart');
+  const totalEl = document.getElementById('weeklyActivityTotal');
+  if (!chart || !totalEl) return;
+
+  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const DAILY_GOAL = 20;
+  const MAX_BAR_PX = 62;
+  const now = new Date();
+  const days = [];
+  let weekSum = 0;
+  for (let offset = 6; offset >= 0; offset--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+    const key = todayDateKey(d);
+    const count = Number(activityMap[key]) || 0;
+    weekSum += count;
+    days.push({ key, label: DAY_NAMES[d.getDay()], count, isToday: offset === 0 });
+  }
+
+  totalEl.textContent = `${weekSum} review${weekSum === 1 ? '' : 's'} this week`;
+  const maxVal = Math.max(DAILY_GOAL, ...days.map((d) => d.count));
+  const goalBottomPx = 22 + Math.round((DAILY_GOAL / maxVal) * MAX_BAR_PX);
+
+  chart.innerHTML = `<div class="weekly-goal-line" style="bottom:${goalBottomPx}px"><span class="weekly-goal-label">Daily Goal (${DAILY_GOAL})</span></div>`
+    + days.map((d) => {
+      const h = d.count > 0 ? Math.max(8, Math.round((d.count / maxVal) * MAX_BAR_PX)) : 6;
+      const barCls = `weekly-bar${d.count > 0 ? ' has-activity' : ''}${d.isToday ? ' is-today' : ''}`;
+      const lblCls = `weekly-day-label${d.isToday ? ' is-today' : ''}`;
+      return `<div class="weekly-bar-col" title="${escapeHTML(d.label)}: ${d.count}">`
+        + `<span class="weekly-bar-count">${d.count > 0 ? d.count : ''}</span>`
+        + `<div class="${barCls}" style="height:${h}px"></div>`
+        + `<span class="${lblCls}">${escapeHTML(d.label)}</span>`
+        + `</div>`;
+    }).join('');
 }
 
 // shared sort control for each dedicated progress screen — one mode applies across all three,
@@ -2586,9 +2736,10 @@ function newQuestion(){
   feedback.className = 'feedback';
   document.getElementById('quizRevealActions').classList.add('hidden');
   document.getElementById('quizMetaList').classList.add('hidden');
+  const dontKnowWrap = document.getElementById('dontKnowWrap');
   const dontKnowBtn = document.getElementById('dontKnowBtn');
   dontKnowBtn.disabled = false;
-  dontKnowBtn.classList.remove('hidden');
+  dontKnowWrap.classList.remove('hidden');
 
   const candidates = pool.filter(w => !roundDoneKeys.has(statKey(w.c, w.m)));
   const word = weightedPick(candidates, lastWord);
@@ -2679,8 +2830,9 @@ function newQuestion(){
     // (character + pinyin + meaning + topic/POS per sense), tinted green/red for correct/wrong
     // instead of the list's own accent color; it auto-advances after a couple seconds, but
     // tapping/clicking the card jumps ahead immediately.
+    recordActivity();
     opts.classList.add('hidden');
-    dontKnowBtn.classList.add('hidden');
+    dontKnowWrap.classList.add('hidden');
     hintBtn.classList.add('hidden');
     hintText.classList.add('hidden');
     multiSelectHint.classList.add('hidden');
@@ -2785,7 +2937,7 @@ function renderResults(){
   const tv = tintOf(primaryTag([...activeTags]));
   document.getElementById('scoreCircle').style.background = `var(${tv.bg})`;
   const resultScore = document.getElementById('resultScore');
-  resultScore.style.color = `var(${tv.solid})`;
+  resultScore.style.color = `var(${tv.text})`;
   resultScore.textContent = score;
   document.getElementById('resultTotal').textContent = '/' + total;
 
@@ -2797,10 +2949,6 @@ function renderResults(){
   } else {
     missed.forEach(w => box.appendChild(buildWordRow(w, null, null, 'results')));
   }
-
-  const playAgainBtn = document.getElementById('playAgainBtn');
-  playAgainBtn.style.background = `var(${tv.solid})`;
-  playAgainBtn.style.borderColor = `var(${tv.solid})`;
 }
 
 document.getElementById('playAgainBtn').onclick = () => {
@@ -2828,13 +2976,27 @@ document.getElementById('resumeBtn').onclick = () => showScreen('quiz');
 
 /* ---------- navigation ---------- */
 const SCREENS = ['home', 'learningHome', 'flashcards', 'quiz', 'results', 'settings', 'chapterProgress', 'wordDecks', 'myProgress', 'progressWrong', 'progressDontKnow', 'progressMastered', 'progressFlashcard', 'progressWriting', 'addWord', 'wordDetail', 'componentFamily'];
+const HUB_SCREENS = new Set(['home', 'learningHome', 'wordDecks', 'myProgress']);
 function showScreen(name, options = {}){
   if (name !== 'quiz') {
     clearTimeout(quizAutoAdvanceTimer);
     quizAutoAdvanceTimer = null;
   }
+  if (name !== 'flashcards') {
+    teardownInlineWrite();
+  }
   SCREENS.forEach(s => document.getElementById(s + 'Screen').classList.toggle('hidden', s !== name));
   screen = name;
+  const bottomNav = document.getElementById('bottomNav');
+  if (bottomNav) {
+    bottomNav.classList.toggle('hidden', !HUB_SCREENS.has(name));
+    bottomNav.querySelectorAll('.bottom-nav-btn[data-nav]').forEach((btn) => {
+      const active = btn.dataset.nav === name;
+      btn.classList.toggle('active', active);
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+  }
   // which of the two resumable sessions to prefer on the next load, if both are pending
   if (name === 'quiz' || name === 'flashcards') {
     try { localStorage.setItem(LAST_STUDY_MODE_KEY, name); } catch (e) {}
@@ -2915,7 +3077,7 @@ function renderWordDetail(){
     detailPinyinEl.classList.toggle('hidden', ok);
     detailMeaningEl.classList.toggle('hidden', ok);
     strokeControls.classList.toggle('hidden', !ok);
-  });
+  }, { large: true });
 
   renderCharBreakdown(
     document.getElementById('detailBreakdownSection'),
@@ -2959,16 +3121,19 @@ function renderWordDetail(){
   document.getElementById('detailStats').classList.toggle('hidden', !anyQuiz && !anyWriting && !anyMemory);
 }
 
+document.querySelectorAll('#bottomNav .bottom-nav-btn[data-nav]').forEach((btn) => {
+  btn.onclick = () => showScreen(btn.dataset.nav);
+});
 document.getElementById('homeSettingsBtn').onclick = () => { screenBeforeSettings = 'home'; showScreen('settings'); };
+document.getElementById('learningSettingsBtn').onclick = () => { screenBeforeSettings = 'learningHome'; showScreen('settings'); };
+document.getElementById('decksSettingsBtn').onclick = () => { screenBeforeSettings = 'wordDecks'; showScreen('settings'); };
+document.getElementById('progressSettingsBtn').onclick = () => { screenBeforeSettings = 'myProgress'; showScreen('settings'); };
 document.getElementById('quizSettingsBtn').onclick = () => { screenBeforeSettings = 'quiz'; showScreen('settings'); };
 document.getElementById('quizExitBtn').onclick = () => showScreen('home');
 document.getElementById('settingsBackBtn').onclick = () => {
   if (screenBeforeSettings === 'quiz' && currentQuizWord) showScreen('quiz', { preserveQuestion: true });
   else showScreen(screenBeforeSettings);
 };
-document.getElementById('openWordDecksBtn').onclick = () => showScreen('wordDecks');
-document.getElementById('decksSettingsBtn').onclick = () => { screenBeforeSettings = 'wordDecks'; showScreen('settings'); };
-document.getElementById('decksProgressBtn').onclick = () => { screenBeforeProgress = 'wordDecks'; showScreen('myProgress'); };
 // one shared list/grid preference across Word Decks and every My Progress list screen —
 // onRender re-renders whichever screen the toggle was clicked from
 function setWordListView(mode, onRender){
@@ -2993,12 +3158,6 @@ document.getElementById('writingViewListBtn').onclick = () => setWordListView('l
 document.getElementById('writingViewGridBtn').onclick = () => setWordListView('grid', renderProgressWriting);
 document.getElementById('openChapterProgressBtn').onclick = () => showScreen('chapterProgress');
 document.getElementById('chapterProgressBackBtn').onclick = () => showScreen('settings');
-document.getElementById('homeProgressBtn').onclick = () => { screenBeforeProgress = 'home'; showScreen('myProgress'); };
-document.getElementById('learningProgressBtn').onclick = () => { screenBeforeProgress = 'learningHome'; showScreen('myProgress'); };
-document.getElementById('learningSettingsBtn').onclick = () => { screenBeforeSettings = 'learningHome'; showScreen('settings'); };
-document.getElementById('homeModeQuizBtn').onclick = () => showScreen('home');
-document.getElementById('learningModeLearningBtn').onclick = () => showScreen('learningHome');
-document.getElementById('myProgressBackBtn').onclick = () => showScreen(screenBeforeProgress);
 document.getElementById('openProgressWrongBtn').onclick = () => showScreen('progressWrong');
 document.getElementById('progressWrongBackBtn').onclick = () => showScreen('myProgress');
 document.getElementById('openProgressDontKnowBtn').onclick = () => showScreen('progressDontKnow');
@@ -3011,35 +3170,17 @@ document.getElementById('openProgressWritingBtn').onclick = () => showScreen('pr
 document.getElementById('progressWritingBackBtn').onclick = () => showScreen('myProgress');
 document.getElementById('openAddWordBtn').onclick = () => showScreen('addWord');
 document.getElementById('addWordBackBtn').onclick = () => showScreen('wordDecks');
-document.getElementById('writingZoomCloseBtn').onclick = closeWritingZoom;
 document.getElementById('flashcardTypeForm').onsubmit = submitTypedCharacters;
 document.getElementById('flashcardNextBtn').onclick = nextFlashcard;
 document.getElementById('flashcardInputModeBtn').onclick = (e) => {
-  e.stopPropagation(); // the card's own click means "reveal the answer"
+  e.stopPropagation();
   setWritingInputMode(writingInputMode === 'type' ? 'draw' : 'type');
 };
-// backdrop only, and only when the press started there too: a stroke drawn from inside the box
-// that lifts outside it delivers its click to the overlay, which would otherwise read as
-// "tapped the backdrop" and close mid-character
-let writingZoomPressTarget = null;
-document.getElementById('writingZoom').addEventListener('pointerdown', (e) => {
-  writingZoomPressTarget = e.target;
-});
-document.getElementById('writingZoom').onclick = (e) => {
-  if (e.target.id === 'writingZoom' && writingZoomPressTarget === e.target) closeWritingZoom();
-  writingZoomPressTarget = null;
-};
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !document.getElementById('writingZoom').classList.contains('hidden')) {
-    closeWritingZoom();
-    return;
-  }
-  // Mac/desktop keyboard shortcuts — ignore when typing in a form field, holding modifiers, or
-  // while the handwriting overlay is open
+  // Mac/desktop keyboard shortcuts — ignore when typing in a form field or holding modifiers
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
-  if (!document.getElementById('writingZoom').classList.contains('hidden')) return;
 
   if (screen === 'quiz') {
     const questionBox = document.getElementById('questionBox');
@@ -3100,14 +3241,14 @@ document.getElementById('wordDetailBackBtn').onclick = charNavBack;
 document.getElementById('componentFamilyBackBtn').onclick = charNavBack;
 document.getElementById('detailStrokeReplayBtn').onclick = () => {
   const c = document.getElementById('detailStrokeAnim');
-  if (c._word) renderStrokeAnimation(c, c._word);
+  if (c._word) renderStrokeAnimation(c, c._word, undefined, c._animOpts);
 };
 document.getElementById('detailSpeed1xBtn').onclick = () => setStrokeAnimSpeed(1);
 document.getElementById('detailSpeed2xBtn').onclick = () => setStrokeAnimSpeed(2);
 document.getElementById('flashcardStrokeReplayBtn').onclick = (e) => {
   e.stopPropagation();
   const c = document.getElementById('flashcardStrokeAnim');
-  if (c._word) renderStrokeAnimation(c, c._word);
+  if (c._word) renderStrokeAnimation(c, c._word, undefined, c._animOpts);
 };
 document.getElementById('flashcardSpeed1xBtn').onclick = (e) => { e.stopPropagation(); setStrokeAnimSpeed(1); };
 document.getElementById('flashcardSpeed2xBtn').onclick = (e) => { e.stopPropagation(); setStrokeAnimSpeed(2); };
@@ -3135,6 +3276,7 @@ function buildBackupPayload(){
     statsMap,
     srsMap,
     chapterProgress,
+    activityMap,
     settings: {
       theme: darkMode ? 'dark' : 'light',
       palette,
@@ -3154,10 +3296,12 @@ function applyBackupPayload(data){
   statsMap = isPlainObject(data.statsMap) ? data.statsMap : {};
   srsMap = isPlainObject(data.srsMap) ? data.srsMap : {};
   chapterProgress = isPlainObject(data.chapterProgress) ? data.chapterProgress : {};
+  activityMap = isPlainObject(data.activityMap) ? data.activityMap : {};
   saveWords();
   saveStats();
   saveSrs();
   saveChapterProgress();
+  saveActivity();
   if (isPlainObject(data.settings)) {
     const s = data.settings;
     if (s.theme === 'dark' || s.theme === 'light') {
@@ -3165,7 +3309,7 @@ function applyBackupPayload(data){
       try { localStorage.setItem(THEME_KEY, s.theme); } catch (e) {}
       applyTheme();
     }
-    if (s.palette === 'paper' || s.palette === 'indigo' || s.palette === 'sage') {
+    if (s.palette === 'pastel' || s.palette === 'paper' || s.palette === 'indigo' || s.palette === 'sage') {
       setPalette(s.palette);
     }
     if (typeof s.autoPlaySound === 'boolean') {
@@ -3277,6 +3421,7 @@ loadLookAlikeChoices();
 loadHanziFont();
 loadStats();
 loadSrs();
+loadActivity();
 loadChapterProgress();
 activeTags = new Set(); // no word list selected by default — the user picks explicitly
 loadSession(); // may override score/total/activeTags/roundSize/roundKeys with a resumed session
