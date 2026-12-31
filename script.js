@@ -33,6 +33,7 @@ import {
 } from './js/learning.js';
 import { createCharGridController } from './js/char-grid-ui.js';
 import { createReaderController } from './js/reader-ui.js';
+import { getDisplayMeaning, getThaiMeaning } from './js/i18n-th.js';
 
 const STORAGE_KEY = 'hsk-vocab-words';
 const STATS_KEY = 'hsk-vocab-stats';
@@ -1236,7 +1237,7 @@ function renderFlashcard(){
     writeStage.classList.add('hidden');
     document.getElementById('flashcardChar').textContent = w.c;
     document.getElementById('flashcardPinyin').textContent = spacedPinyin(w.p);
-    document.getElementById('flashcardMeaning').textContent = w.m;
+    document.getElementById('flashcardMeaning').textContent = displayMeaning(w);
     document.getElementById('flashcardSpeakBtn').onclick = (e) => { e.stopPropagation(); speak(w.c); };
     const disambigEl = document.getElementById('flashcardDisambig');
     disambigEl.classList.toggle('hidden', !example);
@@ -1286,7 +1287,7 @@ function renderFlashcard(){
   rateSection.classList.add('hidden');
 
   document.getElementById('writePromptPinyin').textContent = spacedPinyin(w.p);
-  document.getElementById('writePromptMeaning').textContent = w.m;
+  document.getElementById('writePromptMeaning').textContent = displayMeaning(w);
   const writeDisambig = document.getElementById('writePromptDisambig');
   writeDisambig.classList.toggle('hidden', !example || !flashcardRevealed);
   if (example) writeDisambig.innerHTML = `as in <b>${escapeHTML(example.c)}</b>`;
@@ -1347,7 +1348,7 @@ function renderFlashcard(){
 
     document.getElementById('writeFallbackChar').textContent = w.c;
     document.getElementById('writeFallbackPinyin').textContent = spacedPinyin(w.p);
-    document.getElementById('writeFallbackMeaning').textContent = w.m;
+    document.getElementById('writeFallbackMeaning').textContent = displayMeaning(w);
     const writeNoteEl = document.getElementById('writeNoteDisplay');
     const writeNote = notesMap[statKey(w.c, w.m)] || '';
     writeNoteEl.classList.toggle('hidden', !writeNote);
@@ -1481,7 +1482,8 @@ function renderList(){
     if (listFilterTopics.size && !(w.topic && listFilterTopics.has(w.topic))) return false;
     if (!hasQuery) return true;
     const noteText = (notesMap[k] || '').toLowerCase();
-    return w.c.includes(query) || (w.pDetoned || detone(w.p)).includes(q) || (w.mLower || w.m.toLowerCase()).includes(q) || noteText.includes(query.toLowerCase());
+    const thText = (getThaiMeaning(w) || '').toLowerCase();
+    return w.c.includes(query) || (w.pDetoned || detone(w.p)).includes(q) || (w.mLower || w.m.toLowerCase()).includes(q) || thText.includes(query.toLowerCase()) || noteText.includes(query.toLowerCase());
   });
   document.getElementById('countLabel').textContent = expanded
     ? `${filtered.length} match${filtered.length === 1 ? '' : 'es'} across all lists`
@@ -1548,7 +1550,7 @@ function renderWordListRows(box, filtered, emptyState, limit, onShowMore){
     row.innerHTML = `
       <div class="word-tile ${pCls}"${tileStyle}>${escapeHTML(w.c)}</div>
       <div class="word-card-body">
-        <div class="word-card-line">${escapeHTML(spacedPinyin(w.p))} · <span class="wc-meaning">${escapeHTML(w.m)}</span></div>
+        <div class="word-card-line">${escapeHTML(spacedPinyin(w.p))} · <span class="wc-meaning">${escapeHTML(displayMeaning(w))}</span></div>
         <div class="word-card-tags">${badges}${statusChip}<span class="wc-acc">${acc !== null ? acc + '%' : 'new'}</span></div>
         ${noteLine}
       </div>
@@ -1624,7 +1626,7 @@ function buildWordRow(w, clearField, onCleared, fromScreen){
   row.innerHTML = `
     <span class="char">${escapeHTML(w.c)}</span>
     <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
-    <span class="meaning">${escapeHTML(w.m)}</span>
+    <span class="meaning">${escapeHTML(displayMeaning(w))}</span>
     <span class="row-meta">
       <span class="tags">${badges}</span>
       <span class="acc">${acc !== null ? acc + '%' : 'new'}</span>
@@ -1921,7 +1923,7 @@ function buildWritingProgressRow(w, onCleared){
   row.innerHTML = `
     <span class="char">${escapeHTML(w.c)}</span>
     <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
-    <span class="meaning">${escapeHTML(w.m)}</span>
+    <span class="meaning">${escapeHTML(displayMeaning(w))}</span>
     <span class="row-meta">
       <span class="tags">${badges}</span>
       <span class="acc">${acc !== null ? acc + '%' : 'new'}</span>
@@ -2017,7 +2019,7 @@ function buildFlashcardProgressRow(w, onCleared){
   row.innerHTML = `
     <span class="char">${escapeHTML(w.c)}</span>
     <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
-    <span class="meaning">${escapeHTML(w.m)}</span>
+    <span class="meaning">${escapeHTML(displayMeaning(w))}</span>
     <span class="row-meta">
       <span class="tags">${badges}</span>
       ${srsBadgeHTML(w.srs.intervalIndex)}
@@ -2567,7 +2569,7 @@ function newQuestion(){
       <div class="feedback-sense">
         ${isMultiSense ? `<span class="feedback-tags">${w.tags.map(badgeHTML).join('')}</span>` : ''}
         <span class="feedback-pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
-        <span class="feedback-meaning">${escapeHTML(w.m)}</span>
+        <span class="feedback-meaning">${escapeHTML(displayMeaning(w))}</span>
       </div>
     `).join('');
     feedback.className = 'feedback revealed';
@@ -2665,7 +2667,7 @@ function newQuestion(){
         <span class="option-pinyin">${escapeHTML(spacedPinyin(cw.p))}</span>
         <button class="speak-btn" type="button" aria-label="play audio">🔊</button>
       </span>
-      <span class="option-meaning">${escapeHTML(cw.m)}</span>
+      <span class="option-meaning">${escapeHTML(displayMeaning(cw))}</span>
     `;
     cell.querySelector('.speak-btn').onclick = (e) => { e.stopPropagation(); speak(cw.c); };
     if (isMultiSense) {
@@ -2879,7 +2881,7 @@ function renderWordDetail(){
   if (!w) { showScreen('wordDecks'); return; }
   document.getElementById('detailChar').textContent = w.c;
   document.getElementById('detailPinyin').textContent = spacedPinyin(w.p);
-  document.getElementById('detailMeaning').textContent = w.m;
+  document.getElementById('detailMeaning').textContent = displayMeaning(w);
   document.getElementById('detailListTags').innerHTML = w.tags.map(badgeHTML).join('');
   document.getElementById('detailSpeakBtn').onclick = () => speak(w.c);
   const tv = tintOf(primaryTag(w.tags));
@@ -2905,7 +2907,7 @@ function renderWordDetail(){
     detailPinyinEl.classList.toggle('hidden', ok);
     detailMeaningEl.classList.toggle('hidden', ok);
     strokeControls.classList.toggle('hidden', !ok);
-  }, { large: true });
+  }, { large: true, meaningText: displayMeaning(w) });
 
   renderCharBreakdown(
     document.getElementById('detailBreakdownSection'),
@@ -3199,6 +3201,24 @@ document.getElementById('lookAlikeToggle').onclick = () => prefs.toggleBoolPref(
 document.querySelectorAll('#hanziFontRow .mode-switch-btn').forEach((btn) => {
   btn.onclick = () => prefs.setHanziFont(btn.dataset.font);
 });
+function displayMeaning(w){
+  return getDisplayMeaning(w, prefs.state.meaningLang);
+}
+function refreshActiveScreenForLanguage(){
+  if (screen === 'wordDecks') renderList();
+  else if (screen === 'wordDetail') renderWordDetail();
+  else if (screen === 'flashcards') renderFlashcard();
+  else if (screen === 'myProgress') renderProgressHub();
+  else if (screen === 'reader' && readerCtrl) readerCtrl.render();
+  else if (screen === 'results') renderResults();
+  else if (screen === 'componentFamily') renderComponentFamily();
+}
+document.querySelectorAll('#meaningLangRow .mode-switch-btn').forEach((btn) => {
+  btn.onclick = () => {
+    prefs.setMeaningLang(btn.dataset.meaningLang);
+    refreshActiveScreenForLanguage();
+  };
+});
 prefs.setupHanziFontMenu('qFontBtn', 'qFontMenu');
 prefs.setupHanziFontMenu('flashcardFontBtn', 'flashcardFontMenu');
 document.getElementById('appVersionBtn').textContent = `HanZi Quiz · Build ${APP_BUILD}`;
@@ -3322,6 +3342,7 @@ document.getElementById('checkUpdateBtn').onclick = async () => {
 const charGridCtrl = createCharGridController({
   getCombinedPool: combinedPool,
   getStatusMap: () => statusMap,
+  getMeaningLang: () => prefs.state.meaningLang,
   deckIconHTML,
   setWordStatus,
   batchSetWordStatus,
@@ -3335,6 +3356,7 @@ const readerCtrl = createReaderController({
   getNotesMap: () => notesMap,
   getKnownComponents: getKnownComponentSet,
   getSavedArticles: () => savedArticles,
+  getMeaningLang: () => prefs.state.meaningLang,
   setWordStatus,
   batchSetWordStatus,
   toggleSaveArticle,

@@ -2,6 +2,7 @@
 
 import { escapeHTML, statKey } from './quiz-logic.js';
 import { spacedPinyin } from './pinyin.js';
+import { getDisplayMeaning } from './i18n-th.js';
 import {
   NEXT_LEARNING_STATUS,
   computeDeckCoverage,
@@ -129,7 +130,8 @@ export function createCharGridController(deps){
       const tile = document.createElement('button');
       tile.type = 'button';
       tile.className = `char-tile${st === 'known' ? ' is-known' : st === 'learning' ? ' is-learning' : ''}`;
-      tile.title = `${w.c} (${spacedPinyin(w.p)}) — ${w.m} [${st}]`;
+      const mLang = deps.getMeaningLang ? deps.getMeaningLang() : 'en';
+      tile.title = `${w.c} (${spacedPinyin(w.p)}) — ${getDisplayMeaning(w, mLang)} [${st}]`;
       const badge = st === 'known' ? '<span class="char-tile-badge" aria-hidden="true">✓</span>'
         : st === 'learning' ? '<span class="char-tile-badge" aria-hidden="true">●</span>' : '';
       tile.innerHTML = `${badge}`

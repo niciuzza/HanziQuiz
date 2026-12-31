@@ -14,7 +14,8 @@ import {
 } from './reader.js';
 import { GRADED_OFFLINE_ARTICLES, CURATED_WIKI_TOPICS } from './reader-articles.js';
 import { deriveWordStatus, getDeckUnits } from './learning.js';
-import { speak, stopSpeech } from './speech.js';
+import { speak, speakSegments, splitSpeechSentences, stopSpeech } from './speech.js';
+import { getDisplayMeaning, getReaderArticleLocale } from './i18n-th.js';
 
 const READER_DECK_ORDER = ['ES1', 'ES2', 'HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6'];
 
@@ -37,12 +38,92 @@ export function createReaderController(deps){
   let fontSize = 'md'; // 'sm' | 'md' | 'lg'
   let slowAudio = true;
   let isSpeakingAll = false;
+  let lastScrolledBlock = null;
 
   let popoverState = null; // { token, x, y, placeBelow, pinned }
   let hideTimer = null;
 
+  function clearReadingHighlight(){
+    lastScrolledBlock = null;
+    const view = document.getElementById('readerArticleView');
+    if (!view) return;
+    view.querySelectorAll('.is-speaking-now, .is-spoken-past, .is-reading-para').forEach((el) => {
+      el.classList.remove('is-speaking-now', 'is-spoken-past', 'is-reading-para');
+    });
+  }
+
+  function updateReadingHighlight(blockId, absCharStart, absCharEnd){
+    const view = document.getElementById('readerArticleView');
+    if (!view) return;
+
+    // Highlight active paragraph row & gently keep it in view
+    view.querySelectorAll('.reader-para-row.is-reading-para').forEach((r) => {
+      if (r.dataset.blockId !== blockId) r.classList.remove('is-reading-para');
+    });
+    const activeRow = view.querySelector(`.reader-para-row[data-block-id="${blockId}"]`);
+    if (activeRow) {
+      activeRow.classList.add('is-reading-para');
+      if (lastScrolledBlock !== blockId) {
+        lastScrolledBlock = blockId;
+        try { activeRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+      }
+    }
+
+    // Clear reading highlights on other blocks, change text color for the active sentence
+    view.querySelectorAll('[data-block-id]').forEach((el) => {
+      if (!el.dataset.charStart) return;
+      if (el.dataset.blockId !== blockId) {
+        el.classList.remove('is-speaking-now');
+        return;
+      }
+      const s = Number(el.dataset.charStart);
+      const e = Number(el.dataset.charEnd);
+      const isNow = s < absCharEnd && e > absCharStart;
+      el.classList.toggle('is-speaking-now', isNow);
+    });
+  }
+
+  function playReaderBlocks(blocks, { markAllButton = false } = {}){
+    const segments = [];
+    blocks.forEach(({ blockId, text }) => {
+      splitSpeechSentences(text, 60).forEach((seg) => {
+        segments.push({
+          text: seg.text,
+          meta: { blockId, start: seg.start, end: seg.end },
+        });
+      });
+    });
+    if (segments.length === 0) return;
+
+    clearReadingHighlight();
+    isSpeakingAll = markAllButton;
+    const allBtn = document.getElementById('readerSpeakAllBtn');
+    if (allBtn) allBtn.textContent = isSpeakingAll ? '⏹ Stop' : '🔊 Listen';
+
+    // Immediately highlight the first sentence as soon as playback starts
+    if (segments[0] && segments[0].meta) {
+      updateReadingHighlight(segments[0].meta.blockId, segments[0].meta.start, segments[0].meta.end);
+    }
+
+    speakSegments(segments, {
+      rate: slowAudio ? 0.78 : 0.96,
+      onSegmentStart: (_i, seg) => {
+        if (seg && seg.meta) {
+          updateReadingHighlight(seg.meta.blockId, seg.meta.start, seg.meta.end);
+        }
+      },
+      onEnd: () => {
+        clearReadingHighlight();
+        isSpeakingAll = false;
+        const btn = document.getElementById('readerSpeakAllBtn');
+        if (btn) btn.textContent = '🔊 Listen';
+      },
+    });
+  }
+
   function stopAudio(){
     stopSpeech();
+    clearReadingHighlight();
     isSpeakingAll = false;
     const btn = document.getElementById('readerSpeakAllBtn');
     if (btn) btn.textContent = '🔊 Listen';
@@ -140,6 +221,8 @@ export function createReaderController(deps){
     const notesMap = deps.getNotesMap();
     const knownSet = deps.getKnownComponents();
     const freshVocab = index.byChar.get(token.text) || token.vocabWord;
+    const mLang = deps.getMeaningLang ? deps.getMeaningLang() : 'en';
+    const popMeaning = freshVocab ? getDisplayMeaning(freshVocab, mLang) : token.meaning;
     const liveStatus = freshVocab ? deriveWordStatus(freshVocab, statusMap) : token.status;
     const noteText = freshVocab ? (notesMap[statKey(freshVocab.c, freshVocab.m)] || '') : '';
     const breakdowns = buildCharBreakdownList(token.text, index.byChar);
@@ -180,7 +263,7 @@ export function createReaderController(deps){
             <span class="rpop-zh">${escapeHTML(token.text)}</span>
             <span class="rpop-py">${escapeHTML(token.pinyin || '—')}</span>
           </div>
-          <p class="rpop-meaning">${escapeHTML(token.meaning)}</p>
+          <p class="rpop-meaning">${escapeHTML(popMeaning)}</p>
           ${metaHTML}
         </div>
         <div class="rpop-head-btns">
@@ -411,9 +494,11 @@ export function createReaderController(deps){
     }
     statusBox.classList.add('hidden');
 
+    const mLang = deps.getMeaningLang ? deps.getMeaningLang() : 'en';
     const frag = document.createDocumentFragment();
     list.forEach((art) => {
       const cov = computeArticleCoverage(art.paragraphs, index, chapterWordSet, getStatusFn);
+      const loc = getReaderArticleLocale(art, mLang);
       const card = document.createElement('div');
       card.className = 'reader-article-card-item';
       card.setAttribute('role', 'button');
@@ -426,7 +511,7 @@ export function createReaderController(deps){
             ${isUserSaved ? '<button type="button" class="reader-card-del" aria-label="Delete saved article">✕</button>' : '<span>›</span>'}
           </div>
           <p class="reader-card-zh">${escapeHTML(art.chineseTitle)}</p>
-          <p class="reader-card-en">${escapeHTML(art.englishTitle)}</p>
+          <p class="reader-card-en">${escapeHTML(loc.title)}</p>
           <p class="reader-card-snippet">${escapeHTML(art.paragraphs[0] || '')}</p>
         </div>
         <div class="reader-card-cov">
@@ -482,16 +567,11 @@ export function createReaderController(deps){
     speakAllBtn.textContent = isSpeakingAll ? '⏹ Stop' : '🔊 Listen';
     speakAllBtn.onclick = () => {
       if (isSpeakingAll) { stopAudio(); return; }
-      isSpeakingAll = true;
-      speakAllBtn.textContent = '⏹ Stop';
-      speak(`${activeArticle.chineseTitle}。${activeArticle.paragraphs.join('。')}`, {
-        rate: slowAudio ? 0.78 : 0.96,
-        onEnd: () => {
-          isSpeakingAll = false;
-          const btn = document.getElementById('readerSpeakAllBtn');
-          if (btn) btn.textContent = '🔊 Listen';
-        },
-      });
+      const blocks = [
+        { blockId: 'title', text: activeArticle.chineseTitle },
+        ...activeArticle.paragraphs.map((p, i) => ({ blockId: `p-${i}`, text: p })),
+      ];
+      playReaderBlocks(blocks, { markAllButton: true });
     };
 
     const speedBtn = document.getElementById('readerSpeedBtn');
@@ -509,15 +589,23 @@ export function createReaderController(deps){
     };
 
     // Interactive Title
+    const mLang = deps.getMeaningLang ? deps.getMeaningLang() : 'en';
+    const loc = getReaderArticleLocale(activeArticle, mLang);
     const titleBox = document.getElementById('readerTitleTokens');
     titleBox.innerHTML = '';
+    let titleCursor = 0;
     tokenizeChineseParagraph(activeArticle.chineseTitle, index, chapterWordSet, getStatusFn, 'title').forEach((t) => {
-      titleBox.appendChild(createTokenElement(t, 'reader-tok-title'));
+      const el = createTokenElement(t, 'reader-tok-title');
+      el.dataset.blockId = 'title';
+      el.dataset.charStart = String(titleCursor);
+      titleCursor += t.text.length;
+      el.dataset.charEnd = String(titleCursor);
+      titleBox.appendChild(el);
     });
-    document.getElementById('readerEnglishTitle').textContent = activeArticle.englishTitle || '';
+    document.getElementById('readerEnglishTitle').textContent = loc.title || '';
     const introEl = document.getElementById('readerArticleIntro');
-    introEl.classList.toggle('hidden', !activeArticle.intro);
-    introEl.textContent = activeArticle.intro || '';
+    introEl.classList.toggle('hidden', !loc.intro);
+    introEl.textContent = loc.intro || '';
 
     // Coverage Bar + Actions
     const cov = computeArticleCoverage(activeArticle.paragraphs, index, chapterWordSet, getStatusFn);
@@ -572,14 +660,22 @@ export function createReaderController(deps){
     paraBox.innerHTML = '';
     const sizeCls = fontSize === 'sm' ? 'reader-tok-sm' : fontSize === 'lg' ? 'reader-tok-lg' : 'reader-tok-md';
     activeArticle.paragraphs.forEach((rawPara, pIdx) => {
+      const blockId = `p-${pIdx}`;
       const row = document.createElement('div');
       row.className = 'reader-para-row';
+      row.dataset.blockId = blockId;
       const line = document.createElement('div');
       line.className = 'reader-para-line';
       const tokensWrap = document.createElement('div');
       tokensWrap.className = 'reader-para-tokens';
-      tokenizeChineseParagraph(rawPara, index, chapterWordSet, getStatusFn, `p-${pIdx}`).forEach((tok) => {
-        tokensWrap.appendChild(createTokenElement(tok, sizeCls));
+      let cursor = 0;
+      tokenizeChineseParagraph(rawPara, index, chapterWordSet, getStatusFn, blockId).forEach((tok) => {
+        const el = createTokenElement(tok, sizeCls);
+        el.dataset.blockId = blockId;
+        el.dataset.charStart = String(cursor);
+        cursor += tok.text.length;
+        el.dataset.charEnd = String(cursor);
+        tokensWrap.appendChild(el);
       });
       const speakBtn = document.createElement('button');
       speakBtn.type = 'button';
@@ -588,21 +684,16 @@ export function createReaderController(deps){
       speakBtn.textContent = '🔊';
       speakBtn.onclick = (e) => {
         e.stopPropagation();
-        if (isSpeakingAll) {
-          isSpeakingAll = false;
-          const allBtn = document.getElementById('readerSpeakAllBtn');
-          if (allBtn) allBtn.textContent = '🔊 Listen';
-        }
-        speak(rawPara, { rate: slowAudio ? 0.78 : 0.96 });
+        playReaderBlocks([{ blockId, text: rawPara }], { markAllButton: false });
       };
       line.appendChild(tokensWrap);
       line.appendChild(speakBtn);
       row.appendChild(line);
 
-      if (showTranslation && activeArticle.translations && activeArticle.translations[pIdx]) {
+      if (showTranslation && loc.translations && loc.translations[pIdx]) {
         const trans = document.createElement('p');
         trans.className = 'reader-para-trans';
-        trans.textContent = activeArticle.translations[pIdx];
+        trans.textContent = loc.translations[pIdx];
         row.appendChild(trans);
       }
       paraBox.appendChild(row);

@@ -131,7 +131,7 @@ export function renderStrokeAnimation(container, w, onDone, opts = {}){
     if (!opts.hideMeaning) {
       const meaningEl = document.createElement('p');
       meaningEl.className = 'stroke-anim-meaning';
-      meaningEl.textContent = w.m;
+      meaningEl.textContent = opts.meaningText || w.m;
       container.appendChild(meaningEl);
     }
     const hasAnimatable = entries.some((e) => e.writer && !e.failed);

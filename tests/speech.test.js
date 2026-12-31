@@ -1,6 +1,9 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickMandarinVoice, splitSpeechChunks, speak, stopSpeech } from '../js/speech.js';
+import {
+  pickMandarinVoice, splitSpeechChunks, splitSpeechSegments, splitSpeechSentences,
+  buildCharTimings, speak, speakSegments, stopSpeech,
+} from '../js/speech.js';
 
 const origSynth = globalThis.speechSynthesis;
 const origUtter = globalThis.SpeechSynthesisUtterance;
@@ -95,6 +98,8 @@ describe('speak() chunking, retry fallback, and stopSpeech()', () => {
     speak('第一句话很长很长。第二句话也很长很长。第三句话结束啦。', {
       maxChunkLen: 15,
       watchdogMs: 0,
+      pollMs: 0,
+      chunkGapMs: 0,
       onEnd: () => { ended++; },
     });
     assert.ok(spoken.length >= 2);
@@ -132,6 +137,7 @@ describe('speak() chunking, retry fallback, and stopSpeech()', () => {
     await new Promise((resolve) => {
       speak('你好', {
         watchdogMs: 0,
+        pollMs: 0,
         onError: (r) => { err = r; },
         onEnd: () => { ended++; resolve(); },
       });
@@ -139,5 +145,87 @@ describe('speak() chunking, retry fallback, and stopSpeech()', () => {
     assert.deepEqual(attempts, ['BrokenVoice', null]);
     assert.equal(err, null);
     assert.equal(ended, 1);
+  });
+
+  it('detects completion and fires onEnd even when the browser drops u.onend after speaking', async () => {
+    class FakeUtterance {
+      constructor(text){ this.text = text; }
+    }
+    globalThis.SpeechSynthesisUtterance = FakeUtterance;
+    const synth = {
+      speaking: false,
+      pending: false,
+      paused: false,
+      getVoices: () => [{ name: 'Tingting', lang: 'zh-CN', localService: true }],
+      cancel: () => { synth.speaking = false; },
+      resume: () => {},
+      speak: (u) => {
+        synth.speaking = true;
+        if (u.onstart) u.onstart();
+        // Browser stops speaking after 25ms but drops u.onend!
+        setTimeout(() => { synth.speaking = false; }, 25);
+      },
+    };
+    globalThis.speechSynthesis = synth;
+
+    let ended = 0;
+    await new Promise((resolve) => {
+      speak('你好世界', {
+        pollMs: 20,
+        watchdogMs: 200,
+        onEnd: () => { ended++; resolve(); },
+      });
+    });
+    assert.equal(ended, 1);
+  });
+
+  it('splitSpeechSentences keeps individual sentences separate with exact start/end offsets', () => {
+    const raw = '你好！今天是十月八号，是我的生日。明天是星期六。';
+    const sents = splitSpeechSentences(raw, 60);
+    assert.deepEqual(sents.map((s) => s.text), ['你好！', '今天是十月八号，是我的生日。', '明天是星期六。']);
+    for (const s of sents) {
+      assert.equal(raw.slice(s.start, s.end), s.text);
+    }
+    const merged = splitSpeechSegments(raw, 20);
+    assert.equal(merged.map((s) => s.text).join(''), raw);
+  });
+
+  it('speakSegments emits onSegmentStart and onCharProgress via native onboundary', () => {
+    class FakeUtterance {
+      constructor(text){ this.text = text; }
+    }
+    globalThis.SpeechSynthesisUtterance = FakeUtterance;
+    globalThis.speechSynthesis = {
+      speaking: false,
+      pending: false,
+      paused: false,
+      getVoices: () => [{ name: 'Tingting', lang: 'zh-CN', localService: true }],
+      cancel: () => {},
+      resume: () => {},
+      speak: (u) => {
+        if (u.onstart) u.onstart();
+        if (u.onboundary) {
+          u.onboundary({ charIndex: 0, charLength: 2 });
+          u.onboundary({ charIndex: 2, charLength: 2 });
+        }
+        if (u.onend) u.onend();
+      },
+    };
+
+    const hits = [];
+    let ended = 0;
+    speakSegments([{ text: '你好朋友', meta: { blockId: 'p-0', start: 0, end: 4 } }], {
+      pollMs: 0,
+      watchdogMs: 0,
+      progressTickMs: 0,
+      onCharProgress: (_i, offset, len, seg) => hits.push({ block: seg.meta.blockId, offset, len }),
+      onEnd: () => { ended++; },
+    });
+    assert.deepEqual(hits, [
+      { block: 'p-0', offset: 0, len: 2 },
+      { block: 'p-0', offset: 2, len: 2 },
+    ]);
+    assert.equal(ended, 1);
+    assert.equal(buildCharTimings('你好，世界。', 1).starts.length, 6);
   });
 });

@@ -9,6 +9,7 @@ export const PREF_KEYS = {
   hardMode: 'hsk-vocab-hard-mode',
   lookAlikeChoices: 'hsk-vocab-lookalike-choices',
   hanziFont: 'hsk-vocab-hanzi-font',
+  meaningLang: 'hsk-vocab-meaning-lang',
   writingInputMode: 'hsk-vocab-writing-input',
   wordListView: 'hsk-vocab-word-list-view',
 };
@@ -34,6 +35,10 @@ export function normalizePalette(value){
 
 export function normalizeHanziFont(value){
   return (value === 'sans' || value === 'hand') ? value : 'serif';
+}
+
+export function normalizeMeaningLang(value){
+  return (value === 'th' || value === 'both') ? value : 'en';
 }
 
 export function readStorage(key, fallback = null){
@@ -81,6 +86,7 @@ export function createPrefsController(){
     hardMode: false,
     lookAlikeChoices: false,
     hanziFont: 'serif',
+    meaningLang: 'en',
     writingInputMode: 'draw',
     wordListView: 'list',
   };
@@ -119,6 +125,12 @@ export function createPrefsController(){
       btn.classList.toggle('active', btn.dataset.font === state.hanziFont);
     });
   }
+  function applyMeaningLang(){
+    document.documentElement.dataset.meaningLang = state.meaningLang;
+    document.querySelectorAll('#meaningLangRow [data-meaning-lang]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.meaningLang === state.meaningLang);
+    });
+  }
 
   return {
     state,
@@ -140,6 +152,7 @@ export function createPrefsController(){
       state.hardMode = readBoolPref(PREF_KEYS.hardMode, false);
       state.lookAlikeChoices = readBoolPref(PREF_KEYS.lookAlikeChoices, false);
       state.hanziFont = normalizeHanziFont(readStorage(PREF_KEYS.hanziFont));
+      state.meaningLang = normalizeMeaningLang(readStorage(PREF_KEYS.meaningLang));
       state.writingInputMode = readStorage(PREF_KEYS.writingInputMode) === 'type' ? 'type' : 'draw';
       state.wordListView = readStorage(PREF_KEYS.wordListView) === 'grid' ? 'grid' : 'list';
 
@@ -151,6 +164,7 @@ export function createPrefsController(){
       syncToggleEl('hardModeToggle', state.hardMode);
       syncToggleEl('lookAlikeToggle', state.lookAlikeChoices);
       applyHanziFont();
+      applyMeaningLang();
     },
     setThemeMode(mode){
       state.themeMode = normalizeThemeMode(mode);
@@ -178,6 +192,11 @@ export function createPrefsController(){
       state.hanziFont = normalizeHanziFont(font);
       writeStorage(PREF_KEYS.hanziFont, state.hanziFont);
       applyHanziFont();
+    },
+    setMeaningLang(lang){
+      state.meaningLang = normalizeMeaningLang(lang);
+      writeStorage(PREF_KEYS.meaningLang, state.meaningLang);
+      applyMeaningLang();
     },
     setDailyGoal(goal){
       state.dailyGoal = normalizeDailyGoal(goal);
@@ -222,6 +241,7 @@ export function createPrefsController(){
         hardMode: state.hardMode,
         lookAlikeChoices: state.lookAlikeChoices,
         hanziFont: state.hanziFont,
+        meaningLang: state.meaningLang,
         writingInputMode: state.writingInputMode,
         wordListView: state.wordListView,
       };
@@ -238,6 +258,7 @@ export function createPrefsController(){
       if (typeof s.hardMode === 'boolean') this.setBoolPref('hardMode', 'hardModeToggle', s.hardMode);
       if (typeof s.lookAlikeChoices === 'boolean') this.setBoolPref('lookAlikeChoices', 'lookAlikeToggle', s.lookAlikeChoices);
       if (s.hanziFont === 'serif' || s.hanziFont === 'sans' || s.hanziFont === 'hand') this.setHanziFont(s.hanziFont);
+      if (s.meaningLang === 'en' || s.meaningLang === 'th' || s.meaningLang === 'both') this.setMeaningLang(s.meaningLang);
       if (s.writingInputMode === 'draw' || s.writingInputMode === 'type') this.setWritingInputMode(s.writingInputMode);
       if (s.wordListView === 'list' || s.wordListView === 'grid') this.setWordListView(s.wordListView);
     },

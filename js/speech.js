@@ -1,9 +1,10 @@
 // Reliable Mandarin Web Speech API wrapper:
 // - Avoids macOS novelty voices (Eddy/Flo/Grandma/etc.) in favor of natural Mandarin voices
-// - Splits long passages (e.g., Reader articles) into short sentence chunks to avoid Chromium's
-//   15-second silent-drop / stuck-engine bug
+// - Splits long passages (e.g., Reader articles) into short sentence chunks with exact offsets
+// - Supports live character/word progress callbacks via utterance.onboundary with smooth rate-based
+//   timing fallback so reading indicators work cleanly across macOS, iOS, Android, and Chromium
+// - Detects dropped u.onend events on macOS Chromium so UI buttons never get stuck on Stop
 // - Retries automatically with fallback voice or OS default zh-CN on error or silent swallow
-// - Exports stopSpeech() and diagnostic helpers so UI never gets stuck or fails silently
 
 const NOVELTY_VOICES = new Set([
   'albert', 'bad news', 'bahh', 'bells', 'boing', 'bubbles', 'cellos',
@@ -55,57 +56,99 @@ export function pickMandarinVoice(voices, excludeNames = null){
     || pool[0];
 }
 
-// Splits long text into <= maxLen sentence chunks so Chromium/macOS never hits the
-// ~15-second utterance drop bug during full-article Reader playback.
-export function splitSpeechChunks(text, maxLen = 60){
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) return [];
-  if (clean.length <= maxLen) return [clean];
+// Splits text into individual sentences (preserving exact [start, end) indices in raw text).
+// Each sentence is kept separate so sentence-level reading highlight syncs 100% accurately.
+export function splitSpeechSentences(text, maxLen = 60){
+  const raw = String(text || '');
+  if (!raw.trim()) return [];
 
-  const rawSentences = (clean.match(/[^。！？!?；;\n]+[。！？!?；;\n]*/g) || [clean])
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const pieces = [];
-  for (const s of rawSentences) {
-    if (s.length <= maxLen) {
-      pieces.push(s);
+  const spans = [];
+  const sentenceRe = /[^。！？!?；;\n]+[。！？!?；;\n]*/g;
+  let m;
+  while ((m = sentenceRe.exec(raw)) !== null) {
+    const segStart = m.index;
+    const segText = m[0];
+    if (!segText.trim()) continue;
+    if (segText.length <= maxLen) {
+      spans.push({ text: segText, start: segStart, end: segStart + segText.length });
     } else {
-      const clauses = (s.match(/[^，,、：:]+[，,、：:]*/g) || [s]).map((c) => c.trim()).filter(Boolean);
-      let buf = '';
-      for (const c of clauses) {
-        if (buf && (buf.length + c.length) > maxLen) {
-          pieces.push(buf);
-          buf = c;
+      const clauseRe = /[^，,、：:]+[，,、：:]*/g;
+      let cm;
+      let bufStart = null;
+      let bufEnd = null;
+      while ((cm = clauseRe.exec(segText)) !== null) {
+        const cStart = segStart + cm.index;
+        const cEnd = cStart + cm[0].length;
+        if (bufStart !== null && (cEnd - bufStart) > maxLen) {
+          spans.push({ text: raw.slice(bufStart, bufEnd), start: bufStart, end: bufEnd });
+          bufStart = cStart;
+          bufEnd = cEnd;
         } else {
-          buf += c;
+          if (bufStart === null) bufStart = cStart;
+          bufEnd = cEnd;
         }
-        while (buf.length > maxLen) {
-          pieces.push(buf.slice(0, maxLen));
-          buf = buf.slice(maxLen);
+        while (bufStart !== null && (bufEnd - bufStart) > maxLen) {
+          spans.push({ text: raw.slice(bufStart, bufStart + maxLen), start: bufStart, end: bufStart + maxLen });
+          bufStart += maxLen;
         }
       }
-      if (buf) pieces.push(buf);
+      if (bufStart !== null && bufEnd > bufStart) {
+        spans.push({ text: raw.slice(bufStart, bufEnd), start: bufStart, end: bufEnd });
+      }
     }
   }
+  return spans;
+}
 
-  // Merge adjacent very short fragments back up to maxLen for smooth prosody
+// Splits text into sentence/clause segments <= maxLen, merging short adjacent sentences for
+// smooth continuous narration when sentence-by-sentence callbacks aren't needed.
+export function splitSpeechSegments(text, maxLen = 60){
+  const raw = String(text || '');
+  const spans = splitSpeechSentences(raw, maxLen);
   const merged = [];
-  for (const p of pieces) {
-    if (merged.length && (merged[merged.length - 1].length + p.length) <= maxLen) {
-      merged[merged.length - 1] += p;
+  for (const s of spans) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.end === s.start && (s.end - prev.start) <= maxLen) {
+      prev.end = s.end;
+      prev.text = raw.slice(prev.start, prev.end);
     } else {
-      merged.push(p);
+      merged.push({ ...s });
     }
   }
   return merged;
+}
+
+// Convenience wrapper returning plain text chunks <= maxLen.
+export function splitSpeechChunks(text, maxLen = 60){
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  return splitSpeechSegments(clean, maxLen).map((s) => s.text.trim()).filter(Boolean);
+}
+
+// Estimates per-character cumulative timing offsets (ms) for fallback karaoke progress
+// when a browser/voice does not fire utterance.onboundary for Chinese speech.
+export function buildCharTimings(text, rate = 0.85){
+  const safeRate = Math.max(0.4, Math.min(2.0, Number(rate) || 0.85));
+  const chars = Array.from(String(text || ''));
+  const starts = [];
+  let t = 0;
+  for (const ch of chars) {
+    starts.push(t);
+    if (/[。！？!?；;\n]/.test(ch)) t += 260 / safeRate;
+    else if (/[，,、：:]/.test(ch)) t += 170 / safeRate;
+    else if (/[“”"‘’'（）()《》〈〉\s]/.test(ch)) t += 35 / safeRate;
+    else if (/[\u3400-\u9FFF]/.test(ch)) t += 250 / safeRate;
+    else t += 110 / safeRate;
+  }
+  return { starts, totalMs: Math.max(120, t) };
 }
 
 const failedVoiceNames = new Set();
 let voicesBound = false;
 let activeUtterance = null;
 let pendingSpeakTimer = null;
-let watchdogTimer = null;
+let endPollTimer = null;
+let progressTimer = null;
 let speakSeq = 0;
 let lastSpeechError = null;
 let speechIssueListener = null;
@@ -188,8 +231,10 @@ export function stopSpeech(){
   speakSeq++;
   clearTimeout(pendingSpeakTimer);
   pendingSpeakTimer = null;
-  clearTimeout(watchdogTimer);
-  watchdogTimer = null;
+  clearInterval(endPollTimer);
+  endPollTimer = null;
+  clearInterval(progressTimer);
+  progressTimer = null;
   activeUtterance = null;
   const synth = getSynth();
   if (!synth) return;
@@ -198,9 +243,11 @@ export function stopSpeech(){
   } catch (e) {}
 }
 
-export function speak(text, options = {}){
-  const chunks = splitSpeechChunks(text, typeof options.maxChunkLen === 'number' ? options.maxChunkLen : 60);
-  if (chunks.length === 0) {
+// Speaks an ordered array of { text, meta } segments sequentially with live char progress.
+export function speakSegments(segments, options = {}){
+  const list = (Array.isArray(segments) ? segments : [])
+    .filter((s) => s && String(s.text || '').trim().length > 0);
+  if (list.length === 0) {
     if (typeof options.onEnd === 'function') options.onEnd();
     return;
   }
@@ -215,19 +262,26 @@ export function speak(text, options = {}){
   }
 
   const seq = ++speakSeq;
-  clearTimeout(pendingSpeakTimer);
-  pendingSpeakTimer = null;
-  clearTimeout(watchdogTimer);
-  watchdogTimer = null;
+  const clearTimers = () => {
+    clearTimeout(pendingSpeakTimer);
+    pendingSpeakTimer = null;
+    clearInterval(endPollTimer);
+    endPollTimer = null;
+    clearInterval(progressTimer);
+    progressTimer = null;
+  };
+  clearTimers();
   activeUtterance = null;
 
   const rate = typeof options.rate === 'number' ? options.rate : 0.85;
-  let chunkIndex = 0;
+  const pollMs = typeof options.pollMs === 'number' ? options.pollMs : 250;
+  const chunkGapMs = typeof options.chunkGapMs === 'number' ? options.chunkGapMs : 40;
+  const hasProgressCb = typeof options.onCharProgress === 'function';
+  let segIndex = 0;
 
   const finishAll = (errReason = null) => {
     if (seq !== speakSeq) return;
-    clearTimeout(watchdogTimer);
-    watchdogTimer = null;
+    clearTimers();
     activeUtterance = null;
     if (errReason) {
       notifySpeechIssue(errReason);
@@ -238,18 +292,16 @@ export function speak(text, options = {}){
     if (typeof options.onEnd === 'function') options.onEnd();
   };
 
-  const speakChunk = (attempt = 0) => {
+  const speakSegment = (attempt = 0) => {
     if (seq !== speakSeq) return;
-    if (chunkIndex >= chunks.length) {
+    if (segIndex >= list.length) {
       finishAll(null);
       return;
     }
 
-    const chunkText = chunks[chunkIndex];
+    const seg = list[segIndex];
+    const chunkText = String(seg.text || '');
     const voices = getVoicesSafe();
-    // Attempt 0: best available Mandarin voice
-    // Attempt 1: next Mandarin voice (after excluding failed voice) or OS default (voice = null)
-    // Attempt 2: force OS default zh-CN (voice = null)
     const voice = attempt < 2 ? pickMandarinVoice(voices, failedVoiceNames) : null;
 
     const u = new Utterance(chunkText);
@@ -260,20 +312,82 @@ export function speak(text, options = {}){
     u.volume = 1;
 
     let started = false;
+    let sawActive = false;
     let settled = false;
+    let segmentNotified = false;
+    let boundarySeen = false;
+    let startedAt = 0;
+    let lastFallbackIdx = -1;
     activeUtterance = u;
+
+    const stopProgressTimer = () => {
+      clearInterval(progressTimer);
+      progressTimer = null;
+    };
+
+    const startFallbackProgress = () => {
+      if (!hasProgressCb || settled || seq !== speakSeq) return;
+      stopProgressTimer();
+      const timings = buildCharTimings(chunkText, rate);
+      startedAt = Date.now();
+      lastFallbackIdx = -1;
+      const tickMs = typeof options.progressTickMs === 'number' ? options.progressTickMs : 75;
+      if (tickMs <= 0) return;
+
+      const emitEstimated = () => {
+        if (seq !== speakSeq || settled || boundarySeen) {
+          stopProgressTimer();
+          return;
+        }
+        const elapsed = Date.now() - startedAt;
+        // Wait 220ms before advancing past char 0 so native onboundary gets first chance
+        if (elapsed < 220 && lastFallbackIdx === 0) return;
+        let idx = 0;
+        for (let i = timings.starts.length - 1; i >= 0; i--) {
+          if (elapsed >= timings.starts[i]) { idx = i; break; }
+        }
+        if (idx !== lastFallbackIdx) {
+          lastFallbackIdx = idx;
+          options.onCharProgress(segIndex, idx, 1, seg);
+        }
+      };
+
+      // Highlight the start of the segment immediately
+      lastFallbackIdx = 0;
+      options.onCharProgress(segIndex, 0, 1, seg);
+      progressTimer = setInterval(emitEstimated, tickMs);
+    };
+
+    const advanceOrFinish = () => {
+      if (settled || seq !== speakSeq) return;
+      settled = true;
+      clearInterval(endPollTimer);
+      endPollTimer = null;
+      stopProgressTimer();
+      if (activeUtterance === u) activeUtterance = null;
+      segIndex++;
+      if (segIndex < list.length) {
+        if (chunkGapMs > 0) {
+          pendingSpeakTimer = setTimeout(() => speakSegment(0), chunkGapMs);
+        } else {
+          speakSegment(0);
+        }
+      } else {
+        finishAll(null);
+      }
+    };
 
     const retryOrFail = (reason) => {
       if (settled || seq !== speakSeq) return;
       settled = true;
-      clearTimeout(watchdogTimer);
-      watchdogTimer = null;
+      clearInterval(endPollTimer);
+      endPollTimer = null;
+      stopProgressTimer();
       if (voice && voice.name) failedVoiceNames.add(voice.name);
 
-      // Retry with fallback voice / OS default zh-CN before giving up
       if (attempt < 2) {
         try { synth.cancel(); } catch (e) {}
-        pendingSpeakTimer = setTimeout(() => speakChunk(attempt + 1), 100);
+        pendingSpeakTimer = setTimeout(() => speakSegment(attempt + 1), 100);
         return;
       }
       finishAll(reason || 'synthesis-failed');
@@ -282,36 +396,41 @@ export function speak(text, options = {}){
     u.onstart = () => {
       if (seq !== speakSeq) return;
       started = true;
+      sawActive = true;
       lastSpeechError = null;
-      clearTimeout(watchdogTimer);
-      watchdogTimer = null;
-      if (chunkIndex === 0 && typeof options.onStart === 'function') {
+      if (segIndex === 0 && typeof options.onStart === 'function') {
         options.onStart();
+      }
+      if (!segmentNotified && typeof options.onSegmentStart === 'function') {
+        segmentNotified = true;
+        options.onSegmentStart(segIndex, seg);
+      }
+      startFallbackProgress();
+    };
+
+    u.onboundary = (ev) => {
+      if (seq !== speakSeq || settled || !hasProgressCb) return;
+      if (ev && typeof ev.charIndex === 'number' && ev.charIndex >= 0) {
+        boundarySeen = true;
+        stopProgressTimer();
+        const len = (typeof ev.charLength === 'number' && ev.charLength > 0) ? ev.charLength : 1;
+        options.onCharProgress(segIndex, ev.charIndex, len, seg);
       }
     };
 
     u.onend = () => {
-      if (settled || seq !== speakSeq) return;
-      settled = true;
-      clearTimeout(watchdogTimer);
-      watchdogTimer = null;
-      if (activeUtterance === u) activeUtterance = null;
-      chunkIndex++;
-      if (chunkIndex < chunks.length) {
-        speakChunk(0);
-      } else {
-        finishAll(null);
-      }
+      advanceOrFinish();
     };
 
     u.onerror = (ev) => {
       if (settled || seq !== speakSeq) return;
       const errCode = (ev && ev.error) || 'synthesis-failed';
-      // Normal cancellation caused by starting a new utterance or pressing Stop
       if (errCode === 'canceled' || errCode === 'interrupted') {
         settled = true;
-        clearTimeout(watchdogTimer);
-        watchdogTimer = null;
+        clearInterval(endPollTimer);
+        endPollTimer = null;
+        stopProgressTimer();
+        if (seq === speakSeq) finishAll(null);
         return;
       }
       retryOrFail(errCode);
@@ -321,28 +440,49 @@ export function speak(text, options = {}){
       if (seq !== speakSeq) return;
       try {
         if (synth.paused) synth.resume();
+        if (!segmentNotified && attempt === 0 && typeof options.onSegmentStart === 'function') {
+          segmentNotified = true;
+          options.onSegmentStart(segIndex, seg);
+        }
         synth.speak(u);
-        // Silent-swallow watchdog (catches macOS Chrome bug where speak() drops silently
-        // without emitting onstart or onerror)
+        if (synth.speaking || synth.pending) sawActive = true;
+
         const timeoutMs = typeof options.watchdogMs === 'number' ? options.watchdogMs : 1200;
-        if (timeoutMs > 0) {
-          clearTimeout(watchdogTimer);
-          watchdogTimer = setTimeout(() => {
-            if (seq !== speakSeq || started || settled) return;
-            if (!synth.speaking && !synth.pending) {
-              retryOrFail('silent-drop');
+        if (pollMs > 0 && !settled) {
+          let idleAfterActiveTicks = 0;
+          let silentTicks = 0;
+          const maxSilentTicks = timeoutMs > 0 ? Math.max(2, Math.ceil(timeoutMs / pollMs)) : 0;
+          clearInterval(endPollTimer);
+          endPollTimer = setInterval(() => {
+            if (seq !== speakSeq || settled) {
+              clearInterval(endPollTimer);
+              endPollTimer = null;
+              return;
             }
-          }, timeoutMs);
+            if (synth.speaking || synth.pending) {
+              sawActive = true;
+              idleAfterActiveTicks = 0;
+              return;
+            }
+            if (started || sawActive) {
+              idleAfterActiveTicks++;
+              if (idleAfterActiveTicks >= 2) {
+                advanceOrFinish();
+              }
+            } else if (maxSilentTicks > 0) {
+              silentTicks++;
+              if (silentTicks >= maxSilentTicks) {
+                retryOrFail('silent-drop');
+              }
+            }
+          }, pollMs);
         }
       } catch (e) {
         retryOrFail('exception');
       }
     };
 
-    // On macOS Chrome, cancel() + speak() in the same tick can swallow the new utterance.
-    // Only cancel when speech is active/queued; when idle, call launch() synchronously to
-    // keep Safari/iOS user-gesture activation intact.
-    if (chunkIndex === 0 && attempt === 0 && (synth.speaking || synth.pending)) {
+    if (segIndex === 0 && attempt === 0 && (synth.speaking || synth.pending)) {
       try { synth.cancel(); } catch (e) {}
       pendingSpeakTimer = setTimeout(launch, 100);
     } else {
@@ -350,5 +490,11 @@ export function speak(text, options = {}){
     }
   };
 
-  speakChunk(0);
+  speakSegment(0);
+}
+
+export function speak(text, options = {}){
+  const maxLen = typeof options.maxChunkLen === 'number' ? options.maxChunkLen : 60;
+  const chunks = splitSpeechChunks(text, maxLen);
+  speakSegments(chunks.map((t) => ({ text: t })), options);
 }

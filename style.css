@@ -3356,11 +3356,8 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
   margin:0;
   font-size:13.5px;
   color:var(--text-secondary);
+  white-space:pre-line;
   line-height:1.55;
-}
-.reader-plain-tok{
-  color:var(--text-secondary);
-  line-height:1.4;
 }
 .reader-token-btn{
   display:inline-flex;
@@ -3373,6 +3370,32 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
   color:var(--text-primary);
   font-weight:500;
   line-height:1.25;
+  transition:color .14s ease, background .14s ease, transform .14s ease;
+}
+.reader-plain-tok{
+  color:var(--text-secondary);
+  line-height:1.4;
+  transition:color .14s ease;
+}
+.reader-para-row{
+  border-left:3px solid transparent;
+  padding-left:10px;
+  margin-left:-13px;
+  transition:border-color .18s ease;
+}
+.reader-para-row.is-reading-para{
+  border-left-color:var(--accent-solid);
+}
+.reader-token-btn.is-speaking-now{
+  color:var(--accent-solid);
+  font-weight:600;
+}
+.reader-token-btn.is-speaking-now .reader-ruby{
+  color:var(--accent-solid);
+  font-weight:700;
+}
+.reader-plain-tok.is-speaking-now{
+  color:var(--accent-solid);
 }
 .reader-token-btn:hover{
   background:var(--peach-soft);
@@ -4481,6 +4504,13 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
   background:var(--accent-bg);
   border-color:var(--accent-solid);
   color:var(--accent-text);
+}
+
+.settings-lang-note{
+  margin:6px 2px 0;
+  font-size:11.5px;
+  color:var(--text-muted);
+  line-height:1.4;
 }
 
 /* Speech status & error toast */
