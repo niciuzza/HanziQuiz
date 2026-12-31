@@ -19,6 +19,8 @@ const CORE_ASSETS = [
   './js/pinyin.js',
   './js/srs.js',
   './js/quiz-logic.js',
+  './js/quiz-ui.js',
+  './js/flashcards-ui.js',
   './js/backup.js',
   './js/activity.js',
   './js/writing.js',

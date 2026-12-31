@@ -1,8 +1,7 @@
 import { detone, spacedPinyin } from './js/pinyin.js';
 import { SRS_LEVELS, srsBadgeHTML, computeNextSrs, isSrsDue, formatSrsDue } from './js/srs.js';
 import {
-  escapeHTML, statKey, pickRandom, rollRoundKeys, clusterSenses,
-  pickDistractors as selectDistractors, weightedPick,
+  escapeHTML, statKey, pickRandom, rollRoundKeys,
   RENAMED_STAT_KEYS, migrateStatsAndSrs,
 } from './js/quiz-logic.js';
 import {
@@ -12,10 +11,9 @@ import {
 import { formatDateKey, computeCheckinStats, buildHeatmapWeeks } from './js/activity.js';
 import {
   renderStrokeAnimation, setStrokeAnimSpeed,
-  startInlineWriteQuiz, teardownInlineWrite, getInlineWriteKey,
 } from './js/writing.js';
 import {
-  charPieces, componentGloss, componentPinyin, charsWithComponent,
+  componentGloss, componentPinyin,
   hasComponentFamily, wordsWithComponent,
   buildCharBreakdownElement, buildComponentUsageElement,
 } from './js/composition.js';
@@ -24,19 +22,17 @@ import {
   initSpeech, speak, stopSpeech, getSpeechStatus, onSpeechIssue, onVoicesUpdated,
 } from './js/speech.js';
 import { setupPwaController } from './js/pwa.js';
-import {
-  playCorrectSfx, playComboSfx, playSoftMissSfx, playFlipSfx, playCompleteSfx,
-} from './js/sfx.js';
+import { playCorrectSfx } from './js/sfx.js';
 import {
   deriveWordStatus, computeKnownComponentSet, knownPartsForWord,
   getDeckUnits, computeDeckCoverage,
 } from './js/learning.js';
 import { createCharGridController } from './js/char-grid-ui.js';
 import { createReaderController } from './js/reader-ui.js';
+import { createQuizController } from './js/quiz-ui.js';
+import { createFlashcardsController } from './js/flashcards-ui.js';
 import { getDisplayMeaning, getThaiMeaning } from './js/i18n-th.js';
-import {
-  replayAnim, spawnConfettiBurst, spawnFloatingScore, bindInteractiveFoxes,
-} from './js/motion.js';
+import { replayAnim, bindInteractiveFoxes } from './js/motion.js';
 import { createCloudSyncController } from './js/cloud-sync.js';
 
 const STORAGE_KEY = 'hsk-vocab-words';
@@ -64,42 +60,6 @@ const APP_BUILD = (() => {
 const BUILTIN_LISTS = { HSK1: FULL_HSK1, HSK2: FULL_HSK2, HSK3: FULL_HSK3, HSK4: FULL_HSK4, HSK5: FULL_HSK5, HSK6: FULL_HSK6, ES1: FULL_ES1, ES2: FULL_ES2 };
 const prefs = createPrefsController({ onChange: () => notifyCloudMutation() });
 let pwaCtrl = null;
-
-/* ---------- writing input mode & typing check (HanziWriter helpers live in js/writing.js) ---------- */
-function setWritingInputMode(mode){
-  prefs.setWritingInputMode(mode);
-  teardownInlineWrite();
-  if (screen === 'flashcards') renderFlashcard();
-}
-let flashcardTypeChecked = false;
-function resetFlashcardTyping(){
-  flashcardTypeChecked = false;
-  const input = document.getElementById('flashcardTypeInput');
-  const msg = document.getElementById('flashcardTypeMsg');
-  if (input) input.value = '';
-  if (msg) msg.textContent = '';
-}
-function submitTypedCharacters(e){
-  if (e) e.preventDefault();
-  const w = flashcardPool[flashcardIndex];
-  if (!w || flashcardRevealed) return;
-  const input = document.getElementById('flashcardTypeInput');
-  const msg = document.getElementById('flashcardTypeMsg');
-  const typed = input.value.replace(/\s+/g, '');
-  if (!typed) { msg.textContent = 'Type the characters first.'; return; }
-  const correct = typed === w.c.replace(/\s+/g, '');
-  bumpStat(w.c, w.m, correct ? 'writeCorrect' : 'writeWrong');
-  recordActivity();
-  if (correct) playCorrectSfx(prefs.state.sfxEnabled);
-  else {
-    playSoftMissSfx(prefs.state.sfxEnabled);
-    replayAnim(document.getElementById('writeStage'), 'anim-shake', 340);
-  }
-  msg.textContent = correct ? '' : `Not quite — you wrote ${input.value.trim()}`;
-  msg.classList.toggle('ok', correct);
-  flashcardTypeChecked = true;
-  revealFlashcard();
-}
 
 /* ---------- character composition screen glue (pure/DOM helpers live in js/composition.js) ---------- */
 function renderCharBreakdown(section, container, word){
@@ -163,7 +123,7 @@ function renderComponentUsage(section, container, word){
 
 let words = []; // user's own custom words: { c, p, m, tags }
 let statsMap = {}; // key (c::m) -> { correct, wrong, dontknow }, covers built-in + custom words
-let score = 0, total = 0, lastWord = null, currentQuizWord = null;
+let score = 0, total = 0;
 let activeTags = new Set();
 let activeTopics = new Set(); // Home's optional topic filter — union within topics, intersected with activeTags
 let detailWord = null; // word shown on the Word Detail screen
@@ -183,8 +143,6 @@ let roundKeys = null; // array of statKeys in the current round, or null if not 
 let roundDoneKeys = new Set(); // statKeys answered correctly in the current round (separate from lifetime statsMap)
 let roundMissedKeys = new Set(); // statKeys missed ("wrong" or "don't know") in the current round
 const ROUND_SIZES = [5, 10, 20, 50];
-let quizCombo = 0;
-let quizBestCombo = 0;
 let activeProgressView = 'grid'; // 'grid' | 'overview'
 let activeProgressTab = 'learning'; // 'learning' | 'mastered' | 'flashcard' | 'writing' | 'wrong' | 'dontknow'
 let progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
@@ -195,8 +153,6 @@ let manualKnownComponents = []; // array of component characters manually marked
 let savedArticles = []; // offline saved/pasted Reader articles
 let screen = 'home'; // 'home' | 'learningHome' | 'reader' | 'wordDecks' | 'myProgress' | 'quiz' | ...
 let screenBeforeSettings = 'home';
-let screenBeforeFlashcards = 'learningHome';
-let quizAutoAdvanceTimer = null;
 // Word Detail and Component open each other freely — a word's piece, a word from that piece's
 // family, that word's piece again — so the way back is a trail, not a single slot. Each entry
 // restores one earlier view; a lone "where did I come from" variable would bounce between the
@@ -210,14 +166,6 @@ let learningList = 'ES1'; // built-in list tag currently picked (ES1 default for
 let learningChapters = new Set([1]); // chapter/unit numbers explicitly ticked in the roadmap grid
 let learningCumulative = false; // "include all chapters before this one too"
 let chapterProgress = {}; // { [listTag]: chapterNumber } — see CHAPTER_PROGRESS_KEY; independent of learningChapters/learningCumulative, which are just this session's browsing selection
-let flashcardPool = [];
-let flashcardIndex = 0;
-let flashcardRevealed = false;
-// 'char' (default): card shows the hanzi first, reveals pinyin+meaning — for recognizing a
-// character you already know. 'writing': card shows meaning+pinyin first (with audio), reveals
-// the hanzi as the answer — for writing-practice, where you write the character on paper before
-// checking. Session-only, like learningChapters/learningCumulative — not persisted to localStorage.
-let flashcardMode = 'char';
 let srsMap = {}; // key (c::m) -> { intervalIndex, nextReviewAt, lastRatedAt }, set only by flashcard self-ratings
 let activityMap = {}; // { "YYYY-MM-DD": count } — daily study actions for My Progress Weekly Activity chart
 
@@ -544,7 +492,7 @@ function rollRound(pool){
   roundDoneKeys = new Set();
   roundMissedKeys = new Set();
   score = 0; total = 0;
-  quizCombo = 0; quizBestCombo = 0;
+  if (typeof quizCtrl !== 'undefined' && quizCtrl) quizCtrl.resetCombo();
   saveSession();
 }
 function resolveRoundPool(taggedPool){
@@ -815,25 +763,13 @@ function renderHomeActionCard(){
     dueBtn.disabled = false;
     if (dueWords.length > 0) {
       dueBtn.textContent = `⏰ Review ${dueWords.length} due`;
-      dueBtn.onclick = () => {
-        screenBeforeFlashcards = 'home';
-        flashcardMode = 'char';
-        startFlashcards(dueWords);
-      };
+      dueBtn.onclick = () => flashcardsCtrl.start(dueWords, { from: 'home', mode: 'char' });
     } else if (covAll.learningWords.length > 0) {
       dueBtn.textContent = `🌱 Study ${covAll.learningWords.length} learning`;
-      dueBtn.onclick = () => {
-        screenBeforeFlashcards = 'home';
-        flashcardMode = 'char';
-        startFlashcards(covAll.learningWords.slice(0, 20));
-      };
+      dueBtn.onclick = () => flashcardsCtrl.start(covAll.learningWords.slice(0, 20), { from: 'home', mode: 'char' });
     } else {
       dueBtn.textContent = '🗂️ Quick 10 Flashcards';
-      dueBtn.onclick = () => {
-        screenBeforeFlashcards = 'home';
-        flashcardMode = 'char';
-        startFlashcards(pickHomeLauncherPool(10));
-      };
+      dueBtn.onclick = () => flashcardsCtrl.start(pickHomeLauncherPool(10), { from: 'home', mode: 'char' });
     }
   }
 }
@@ -1138,362 +1074,11 @@ document.getElementById('learningReadBtn').onclick = () => {
 // Read mode is the only one with a review schedule (see isDue/rateFlashcard — Write mode's
 // ratings don't touch srsMap at all), so Start flashcards and Review due words both pin to it
 // explicitly rather than depending on whatever flashcardMode was last left at
-document.getElementById('learningStartBtn').onclick = () => { screenBeforeFlashcards = 'learningHome'; flashcardMode = 'char'; startFlashcards(); };
+document.getElementById('learningStartBtn').onclick = () => flashcardsCtrl.start(undefined, { from: 'learningHome', mode: 'char' });
 document.getElementById('learningListenBtn').onclick = () => startPracticeRound(learningPool(), 'listening');
 document.getElementById('learningQuizBtn').onclick = () => startPracticeRound(learningPool(), 'reading');
-document.getElementById('learningReviewDueBtn').onclick = () => { screenBeforeFlashcards = 'learningHome'; flashcardMode = 'char'; startFlashcards(studiedPoolForList(learningList).filter(isDue)); };
-document.getElementById('learningWritingBtn').onclick = () => { screenBeforeFlashcards = 'learningHome'; flashcardMode = 'writing'; startFlashcards(); };
-
-/* ---------- Learning Mode: flashcards ---------- */
-// unlike the quiz round (whose progress is derivable from statsMap + roundKeys alone),
-// flashcard position/reveal state has nowhere else to live, so it needs its own explicit
-// session snapshot to survive a reload — stores statKeys rather than full word objects so it
-// stays valid even if word data changes between saves
-function saveFlashcardSession(){
-  try {
-    localStorage.setItem(FLASHCARD_SESSION_KEY, JSON.stringify({
-      poolKeys: flashcardPool.map(w => statKey(w.c, w.m)),
-      index: flashcardIndex,
-      revealed: flashcardRevealed,
-      learningList,
-      mode: flashcardMode,
-    }));
-  } catch (e) {}
-}
-function loadFlashcardSession(){
-  try {
-    const raw = localStorage.getItem(FLASHCARD_SESSION_KEY);
-    if (!raw) return false;
-    const s = JSON.parse(raw);
-    if (!Array.isArray(s.poolKeys) || s.poolKeys.length === 0) return false;
-    if (!(s.index < s.poolKeys.length)) return false; // already finished this session
-    const byKey = new Map(combinedPool().map(w => [statKey(w.c, w.m), w]));
-    const pool = s.poolKeys.map(k => byKey.get(k)).filter(Boolean);
-    if (pool.length === 0) return false;
-    flashcardPool = pool;
-    flashcardIndex = Math.min(s.index || 0, pool.length - 1);
-    flashcardRevealed = !!s.revealed;
-    if (s.learningList) learningList = s.learningList;
-    if (s.mode === 'char' || s.mode === 'writing') flashcardMode = s.mode;
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-function startFlashcards(pool = learningPool()){
-  if (pool.length === 0) return;
-  cancelFlashcardExit();
-  flashcardPool = pickRandom(pool, pool.length, null);
-  flashcardIndex = 0;
-  flashcardRevealed = false;
-  resetFlashcardTyping();
-  saveFlashcardSession();
-  showScreen('flashcards');
-}
-function renderFlashcard(){
-  const card = document.getElementById('flashcardCard');
-  const writeStage = document.getElementById('writeStage');
-  const doneBox = document.getElementById('flashcardDone');
-  const rateSection = document.getElementById('flashcardRateSection');
-  const writingRateRow = document.getElementById('flashcardWritingRateRow');
-  const hint = document.getElementById('flashcardRevealHint');
-  const revealBtn = document.getElementById('flashcardRevealBtn');
-  const nextBtn = document.getElementById('flashcardNextBtn');
-  const progressFill = document.getElementById('flashcardProgressFill');
-
-  if (flashcardIndex >= flashcardPool.length) {
-    teardownInlineWrite();
-    card.classList.add('hidden');
-    writeStage.classList.add('hidden');
-    hint.classList.add('hidden');
-    rateSection.classList.add('hidden');
-    writingRateRow.classList.add('hidden');
-    revealBtn.classList.add('hidden');
-    nextBtn.classList.add('hidden');
-    doneBox.classList.remove('hidden');
-    playCompleteSfx(prefs.state.sfxEnabled);
-    replayAnim(doneBox.querySelector('.done-fox'), 'anim-fox-hop', 560);
-    spawnConfettiBurst(doneBox);
-    if (progressFill) progressFill.style.width = '100%';
-    document.getElementById('flashcardDoneText').textContent =
-      `You've reviewed all ${flashcardPool.length} word${flashcardPool.length === 1 ? '' : 's'} in this selection.`;
-    document.getElementById('flashcardPositionText').textContent = '';
-    document.getElementById('flashcardTags').innerHTML = '';
-    // offer to advance the "studied through" marker (Settings > Chapter progress) only if this
-    // session actually reached further than it — never offered to move it backward, and never
-    // shown at all for a session with no chapter context (e.g. reviewing a mixed word list)
-    const markBtn = document.getElementById('flashcardMarkLearnedBtn');
-    const maxChapter = learningList
-      ? Math.max(0, ...flashcardPool.map(w => (w.tags.includes(learningList) && w.chapters[learningList]) || 0))
-      : 0;
-    const currentProgress = learningList ? (chapterProgress[learningList] || 0) : 0;
-    if (learningList && maxChapter > currentProgress) {
-      markBtn.textContent = `Mark ${learningList} chapter ${maxChapter} as learned`;
-      markBtn.classList.remove('hidden');
-      markBtn.onclick = () => {
-        setChapterProgress(learningList, maxChapter);
-        markBtn.classList.add('hidden');
-      };
-    } else {
-      markBtn.classList.add('hidden');
-    }
-    return;
-  }
-
-  doneBox.classList.add('hidden');
-  const w = flashcardPool[flashcardIndex];
-  const pct = flashcardPool.length ? Math.round((flashcardIndex / flashcardPool.length) * 100) : 0;
-  if (progressFill) progressFill.style.width = `${pct}%`;
-  document.getElementById('flashcardPositionText').textContent = `${flashcardIndex + 1} / ${flashcardPool.length}`;
-
-  const wordChapter = w.chapters[learningList];
-  const chapterBadge = wordChapter ? `<span class="badge other">Ch ${wordChapter}</span>` : '';
-  document.getElementById('flashcardTags').innerHTML = w.tags.map(badgeHTML).join('') + chapterBadge;
-
-  const writing = flashcardMode === 'writing';
-  const typing = writing && prefs.state.writingInputMode === 'type';
-  const example = findDisambiguationExample(w);
-  const strokeAnim = document.getElementById('flashcardStrokeAnim');
-  const strokeControls = document.getElementById('flashcardStrokeControls');
-
-  if (!writing) {
-    teardownInlineWrite();
-    strokeAnim._demoFor = null;
-    strokeAnim.innerHTML = '';
-    strokeAnim._hwToken = (strokeAnim._hwToken || 0) + 1;
-
-    card.classList.remove('hidden');
-    writeStage.classList.add('hidden');
-    document.getElementById('flashcardChar').textContent = w.c;
-    document.getElementById('flashcardPinyin').textContent = spacedPinyin(w.p);
-    document.getElementById('flashcardMeaning').textContent = displayMeaning(w);
-    document.getElementById('flashcardSpeakBtn').onclick = (e) => { e.stopPropagation(); speak(w.c); };
-    const disambigEl = document.getElementById('flashcardDisambig');
-    disambigEl.classList.toggle('hidden', !example);
-    if (example) disambigEl.innerHTML = `as in <b>${escapeHTML(example.c)}</b>`;
-
-    document.getElementById('flashcardRevealInfo').classList.toggle('hidden', !flashcardRevealed);
-    document.getElementById('flashcardFlipCta').classList.toggle('hidden', flashcardRevealed);
-    if (flashcardRevealed) {
-      renderKnownPartsStrip('flashcardKnownParts', w.c);
-      const fcKey = statKey(w.c, w.m);
-      const curNote = notesMap[fcKey] || '';
-      const noteBtn = document.getElementById('flashcardNoteBtn');
-      const noteEd = document.getElementById('flashcardNoteEditor');
-      const noteIn = document.getElementById('flashcardNoteInput');
-      const noteSave = document.getElementById('flashcardNoteSaveBtn');
-      noteEd.classList.add('hidden');
-      noteBtn.textContent = curNote ? `📝 ${curNote}` : '📝 + Add memory note';
-      noteBtn.classList.toggle('has-note', !!curNote);
-      noteBtn.onclick = (e) => {
-        e.stopPropagation();
-        noteIn.value = notesMap[fcKey] || '';
-        noteEd.classList.toggle('hidden');
-        if (!noteEd.classList.contains('hidden')) noteIn.focus();
-      };
-      noteEd.onclick = (e) => e.stopPropagation();
-      const saveFcNote = () => {
-        setWordNote(fcKey, noteIn.value);
-        noteEd.classList.add('hidden');
-        const nextNote = notesMap[fcKey] || '';
-        noteBtn.textContent = nextNote ? `📝 ${nextNote}` : '📝 + Add memory note';
-        noteBtn.classList.toggle('has-note', !!nextNote);
-      };
-      noteSave.onclick = (e) => { e.stopPropagation(); saveFcNote(); };
-      noteIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); saveFcNote(); } };
-    }
-    rateSection.classList.toggle('hidden', !flashcardRevealed);
-    writingRateRow.classList.add('hidden');
-    revealBtn.classList.add('hidden');
-    nextBtn.classList.add('hidden');
-    hint.classList.add('hidden');
-    return;
-  }
-
-  // Inline Write Mode
-  card.classList.add('hidden');
-  writeStage.classList.remove('hidden');
-  rateSection.classList.add('hidden');
-
-  document.getElementById('writePromptPinyin').textContent = spacedPinyin(w.p);
-  document.getElementById('writePromptMeaning').textContent = displayMeaning(w);
-  const writeDisambig = document.getElementById('writePromptDisambig');
-  writeDisambig.classList.toggle('hidden', !example || !flashcardRevealed);
-  if (example) writeDisambig.innerHTML = `as in <b>${escapeHTML(example.c)}</b>`;
-  document.getElementById('writeSpeakBtn').onclick = () => speak(w.c);
-
-  const modeBtn = document.getElementById('flashcardInputModeBtn');
-  modeBtn.classList.toggle('hidden', flashcardRevealed);
-  modeBtn.textContent = typing ? '✍️' : '⌨️';
-  modeBtn.setAttribute('aria-label', typing ? 'Switch to drawing the character' : 'Switch to typing characters');
-
-  const canvasCard = document.getElementById('writeCanvasCard');
-  const slotsEl = document.getElementById('writeCharSlots');
-  const typeForm = document.getElementById('flashcardTypeForm');
-  const revealCard = document.getElementById('writeRevealCard');
-  const fallbackEl = document.getElementById('writeOfflineFallback');
-
-  if (!flashcardRevealed) {
-    strokeAnim._demoFor = null;
-    strokeAnim.innerHTML = '';
-    strokeAnim._hwToken = (strokeAnim._hwToken || 0) + 1;
-    strokeControls.classList.add('hidden');
-    revealCard.classList.add('hidden');
-    writingRateRow.classList.add('hidden');
-    nextBtn.classList.add('hidden');
-    revealBtn.classList.remove('hidden');
-
-    if (typing) {
-      teardownInlineWrite();
-      canvasCard.classList.add('hidden');
-      slotsEl.classList.add('hidden');
-      typeForm.classList.remove('hidden');
-      hint.textContent = 'Type the characters — needs a Chinese keyboard on this device';
-      hint.classList.remove('hidden');
-    } else {
-      typeForm.classList.add('hidden');
-      hint.classList.add('hidden');
-      canvasCard.classList.remove('hidden');
-      const key = statKey(w.c, w.m);
-      if (getInlineWriteKey() !== key) {
-        const idxAtStart = flashcardIndex;
-        startInlineWriteQuiz(w, {
-          isActive: () => flashcardIndex === idxAtStart && !flashcardRevealed,
-          onWordComplete: (clean) => rateWritingAndAdvance(clean),
-        });
-      }
-    }
-  } else {
-    teardownInlineWrite();
-    canvasCard.classList.add('hidden');
-    slotsEl.classList.add('hidden');
-    typeForm.classList.add('hidden');
-    revealBtn.classList.add('hidden');
-    hint.classList.add('hidden');
-    revealCard.classList.remove('hidden');
-
-    writingRateRow.classList.toggle('hidden', flashcardTypeChecked);
-    nextBtn.classList.toggle('hidden', !flashcardTypeChecked);
-
-    document.getElementById('writeFallbackChar').textContent = w.c;
-    document.getElementById('writeFallbackPinyin').textContent = spacedPinyin(w.p);
-    document.getElementById('writeFallbackMeaning').textContent = displayMeaning(w);
-    const writeNoteEl = document.getElementById('writeNoteDisplay');
-    const writeNote = notesMap[statKey(w.c, w.m)] || '';
-    writeNoteEl.classList.toggle('hidden', !writeNote);
-    if (writeNote) writeNoteEl.textContent = `📝 ${writeNote}`;
-
-    const key = statKey(w.c, w.m);
-    if (strokeAnim._demoFor !== key) {
-      strokeAnim._demoFor = key;
-      fallbackEl.classList.add('hidden');
-      strokeAnim.classList.remove('hidden');
-      renderStrokeAnimation(strokeAnim, w, (ok) => {
-        strokeControls.classList.toggle('hidden', !ok);
-        fallbackEl.classList.toggle('hidden', ok);
-      }, { large: true, hideMeaning: true });
-    }
-  }
-}
-function revealFlashcard(){
-  if (flashcardRevealed || flashcardIndex >= flashcardPool.length) return;
-  flashcardRevealed = true;
-  saveFlashcardSession();
-  if (flashcardMode !== 'writing') playFlipSfx(prefs.state.sfxEnabled);
-  renderFlashcard();
-  if (flashcardMode !== 'writing') {
-    replayAnim(document.getElementById('flashcardCard'), 'anim-card-flip', 340);
-    replayAnim(document.getElementById('flashcardRevealInfo'), 'anim-reveal-up', 220);
-    replayAnim(document.getElementById('flashcardRateSection'), 'anim-reveal-up', 220);
-  } else {
-    replayAnim(document.getElementById('writeRevealCard'), 'anim-reveal-up', 220);
-  }
-  if (prefs.state.autoPlaySound) speak(flashcardPool[flashcardIndex].c);
-}
-let flashcardExiting = false;
-let flashcardExitTimer = null;
-function cancelFlashcardExit(){
-  clearTimeout(flashcardExitTimer);
-  flashcardExitTimer = null;
-  flashcardExiting = false;
-  const card = document.getElementById('flashcardCard');
-  if (card) card.classList.remove('card-exit-left', 'card-exit-up', 'card-exit-right');
-}
-function nextFlashcard(){
-  flashcardIndex++;
-  flashcardRevealed = false;
-  resetFlashcardTyping();
-  saveFlashcardSession();
-  renderFlashcard();
-  if (flashcardIndex < flashcardPool.length) {
-    const target = flashcardMode === 'writing'
-      ? document.getElementById('writeStage')
-      : document.getElementById('flashcardCard');
-    replayAnim(target, 'anim-card-slide', 260);
-  }
-}
-// a rating button both records the self-assessment (which reschedules the word's next
-// review per the Ebbinghaus-style day intervals) and advances to the next card in one tap
-function rateAndAdvance(rating){
-  if (flashcardExiting || flashcardIndex >= flashcardPool.length) return;
-  const w = flashcardPool[flashcardIndex];
-  rateFlashcard(w, rating);
-  if (rating === 'unknown') playSoftMissSfx(prefs.state.sfxEnabled);
-  else playCorrectSfx(prefs.state.sfxEnabled);
-  const card = document.getElementById('flashcardCard');
-  const exitCls = rating === 'unknown' ? 'card-exit-left' : rating === 'hesitant' ? 'card-exit-up' : 'card-exit-right';
-  flashcardExiting = true;
-  card.classList.add(exitCls);
-  flashcardExitTimer = setTimeout(() => {
-    flashcardExitTimer = null;
-    card.classList.remove('card-exit-left', 'card-exit-up', 'card-exit-right');
-    flashcardExiting = false;
-    nextFlashcard();
-  }, 170);
-}
-// writing mode uses a plain correct/wrong mark instead of the char mode's SRS rating, tracked
-// in its own writeCorrect/writeWrong fields (see getStats) rather than the quiz correct/wrong
-// fields — recognizing a word in quiz and actually being able to write it are different skills,
-// and conflating them would make a word look "Mastered" from quiz alone even if unwritable
-function rateWritingAndAdvance(correct){
-  const w = flashcardPool[flashcardIndex];
-  bumpStat(w.c, w.m, correct ? 'writeCorrect' : 'writeWrong');
-  recordActivity();
-  if (correct) playCorrectSfx(prefs.state.sfxEnabled);
-  else playSoftMissSfx(prefs.state.sfxEnabled);
-  nextFlashcard();
-}
-// In writing mode the card is full of things to tap — the boxes that open the writing panel,
-// the pinyin input — so a tap on the card cannot also mean "give up and show me". That mode
-// gets an explicit button instead; character mode keeps the tap it has always had.
-const fcCardEl = document.getElementById('flashcardCard');
-fcCardEl.onclick = () => { if (flashcardMode !== 'writing') revealFlashcard(); };
-let fcTouchStartX = null;
-fcCardEl.addEventListener('touchstart', (e) => {
-  if (flashcardMode !== 'writing' && flashcardRevealed && e.touches && e.touches[0]) {
-    fcTouchStartX = e.touches[0].clientX;
-  }
-}, { passive: true });
-fcCardEl.addEventListener('touchend', (e) => {
-  if (fcTouchStartX === null || !flashcardRevealed || flashcardMode === 'writing') {
-    fcTouchStartX = null;
-    return;
-  }
-  const endX = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : fcTouchStartX;
-  const dx = endX - fcTouchStartX;
-  fcTouchStartX = null;
-  if (dx > 75) rateAndAdvance('instant');
-  else if (dx < -75) rateAndAdvance('unknown');
-}, { passive: true });
-document.getElementById('flashcardRevealBtn').onclick = revealFlashcard;
-document.getElementById('flashcardRateUnknownBtn').onclick = () => rateAndAdvance('unknown');
-document.getElementById('flashcardRateHesitantBtn').onclick = () => rateAndAdvance('hesitant');
-document.getElementById('flashcardRateInstantBtn').onclick = () => rateAndAdvance('instant');
-document.getElementById('flashcardWritingWrongBtn').onclick = () => rateWritingAndAdvance(false);
-document.getElementById('flashcardWritingCorrectBtn').onclick = () => rateWritingAndAdvance(true);
-document.getElementById('flashcardRestartBtn').onclick = () => startFlashcards(flashcardPool);
-document.getElementById('flashcardBackBtn').onclick = () => showScreen(screenBeforeFlashcards);
-document.getElementById('flashcardBackToPickerBtn').onclick = () => showScreen(screenBeforeFlashcards);
+document.getElementById('learningReviewDueBtn').onclick = () => flashcardsCtrl.start(studiedPoolForList(learningList).filter(isDue), { from: 'learningHome', mode: 'char' });
+document.getElementById('learningWritingBtn').onclick = () => flashcardsCtrl.start(undefined, { from: 'learningHome', mode: 'writing' });
 
 /* ---------- word list (Settings: your own custom words) ---------- */
 // if 2+ built-in list tags (HSK1/HSK2/ES1) are selected in the filter row, "overlap" means
@@ -1957,7 +1542,7 @@ function startPracticeRound(words, mode = 'reading'){
   roundDoneKeys = new Set();
   roundMissedKeys = new Set();
   score = 0; total = 0;
-  quizCombo = 0; quizBestCombo = 0;
+  quizCtrl.resetCombo();
   saveSession();
   showScreen('quiz');
 }
@@ -2182,7 +1767,7 @@ document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
     emptyMsg = 'No words in Learning yet — mark words in Character Grid or start a chapter!';
     buildRow = w => buildWordRow(w, null, renderProgress, 'myProgress');
     practiceLabel = `🗂️ Study learning (${items.length})`;
-    onPractice = () => { screenBeforeFlashcards = 'myProgress'; flashcardMode = 'char'; startFlashcards(items.slice(0, 30)); };
+    onPractice = () => flashcardsCtrl.start(items.slice(0, 30), { from: 'myProgress', mode: 'char' });
     onReset = () => {
       if (!confirm('Clear explicit "Learning" marks in the filtered lists?')) return;
       items.forEach((w) => {
@@ -2204,7 +1789,7 @@ document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
     emptyMsg = 'No words studied in Flashcard mode yet.';
     buildRow = w => buildFlashcardProgressRow(w, renderProgress);
     practiceLabel = `▶ Review flashcards (${items.length})`;
-    onPractice = () => { screenBeforeFlashcards = 'myProgress'; flashcardMode = 'char'; startFlashcards(items); };
+    onPractice = () => flashcardsCtrl.start(items, { from: 'myProgress', mode: 'char' });
     onReset = () => {
       const levelLabel = progressSrsLevels.size === 0 ? 'all levels' : [...progressSrsLevels].map(i => SRS_LEVELS[i].label).join(', ');
       const listLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
@@ -2217,7 +1802,7 @@ document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
     emptyMsg = 'No words practiced with Write mode yet.';
     buildRow = w => buildWritingProgressRow(w, renderProgress);
     practiceLabel = `▶ Practice writing (${items.length})`;
-    onPractice = () => { screenBeforeFlashcards = 'myProgress'; flashcardMode = 'writing'; startFlashcards(items); };
+    onPractice = () => flashcardsCtrl.start(items, { from: 'myProgress', mode: 'writing' });
     onReset = () => {
       const scopeLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
       if (!confirm(`Clear writing-practice progress for ${scopeLabel}? This can't be undone.`)) return;
@@ -2400,514 +1985,13 @@ document.getElementById('cancelAddWordBtn').onclick = () => {
   showScreen('wordDecks');
 };
 
-/* ---------- quiz logic (pure helpers imported from js/quiz-logic.js) ---------- */
-const HSK_LEVEL_ORDER = ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6'];
-
-// for a genuinely polyphonic single character (per clusterSenses, same definition hard mode
-// uses), find a compound word elsewhere in the pool that uses this exact reading, so a
-// flashcard for e.g. 乐/yuè "music" can show "as in 音乐" instead of looking like an unexplained
-// duplicate of the 乐/lè "happy" card. spacedPinyin already splits a compound's merged pinyin
-// into one syllable per character (see README's pinyin splitter notes), which is what lets this
-// line the found word's syllable up against this specific reading.
-function findDisambiguationExample(w){
-  const chars = [...w.c];
-  if (chars.length !== 1) return null;
-  const pool = basePool();
-  const siblings = pool.filter(x => x.c === w.c);
-  if (clusterSenses(siblings).length < 2) return null;
-  const candidates = pool.filter(x => x.c.length > 1 && x.c.includes(w.c));
-  for (const cand of candidates) {
-    const candChars = [...cand.c];
-    const idx = candChars.indexOf(w.c);
-    const syllables = spacedPinyin(cand.p).split(' ');
-    if (idx !== -1 && syllables[idx] && syllables[idx].toLowerCase() === w.p.toLowerCase()) {
-      return cand;
-    }
-  }
-  return null;
-}
-
-// hard mode looks for a character's other senses beyond just the current round's pool: pick
-// HSK1..the highest HSK level currently selected on Home, cumulatively, regardless of which
-// levels are actually toggled on (e.g. selecting only HSK3 still checks HSK1-3, since a learner
-// at HSK3 already knows lower levels) — plus ES1 too, if it's currently active. There's no
-// special ES1 exclusion: clusterSenses already merges genuine duplicates (identical pinyin or
-// meaning) into a single sense regardless of source, so mixing HSK+ES1 doesn't double up
-// near-identical entries — only real polyphones (different pinyin AND different meaning, from
-// any source) end up as separate required senses. If no HSK level is selected at all (e.g.
-// ES1-only or custom-only), falls back to the round's own pool, unchanged from before.
-function senseLookupPool(roundPool){
-  let maxIdx = -1;
-  activeTags.forEach(t => {
-    const idx = HSK_LEVEL_ORDER.indexOf(t);
-    if (idx > maxIdx) maxIdx = idx;
-  });
-  if (maxIdx === -1) return roundPool;
-  const levels = new Set(HSK_LEVEL_ORDER.slice(0, maxIdx + 1));
-  Object.keys(BUILTIN_LISTS).forEach(t => {
-    if (t.startsWith('ES') && activeTags.has(t)) levels.add(t);
-  });
-  return combinedPool().filter(w => w.tags.some(t => levels.has(t)));
-}
-
-// the set of pool entries a question must require selecting for `word`'s character — just
-// [word] unless hard mode is on and its character genuinely has multiple senses in the lookup
-// pool. Only ever expands the *quiz* behavior — normal (non-hard) mode always returns [word],
-// so a word's meaning always matches exactly the level it was picked from, never substituted.
-function requiredSensesFor(word, pool){
-  if (!prefs.state.hardMode) return [word];
-  const lookupPool = senseLookupPool(pool);
-  let sameChar = lookupPool.filter(w => w.c === word.c);
-  if (!sameChar.includes(word)) sameChar = [...sameChar, word];
-  if (sameChar.length < 2) return [word];
-  const clusters = clusterSenses(sameChar);
-  if (clusters.length < 2) return [word];
-  return clusters.map(cl => cl.includes(word) ? word : cl[0]);
-}
-
-// every component of `word`, each character counting as a component of itself so 妈 and 马
-// register as related even though 马's own decomposition shares nothing with 妈's
-function wordComponents(word){
-  const pieces = new Map();
-  Array.from(word.c).forEach(ch => {
-    [ch, ...charPieces(ch)].forEach(p => pieces.set(p, charsWithComponent(p).size || 1));
-  });
-  return pieces;
-}
-function pickDistractors(pool, word, n, extra = {}){
-  return selectDistractors(pool, word, n, {
-    lookAlikeChoices: prefs.state.lookAlikeChoices,
-    getWordComponents: wordComponents,
-    avoidHomophones: !!extra.avoidHomophones,
-  });
-}
-
-function playListeningAudio(text, rate = 0.9){
-  const btn = document.getElementById('quizListenPlayBtn');
-  if (btn) btn.classList.add('is-playing');
-  speak(text, {
-    rate,
-    onStart: () => { if (btn) btn.classList.add('is-playing'); },
-    onEnd: () => { if (btn) btn.classList.remove('is-playing'); },
-    onError: () => { if (btn) btn.classList.remove('is-playing'); },
-  });
-}
-
-function syncQuizComboUI(){
-  const pill = document.getElementById('quizComboPill');
-  const text = document.getElementById('quizComboText');
-  if (!pill || !text) return;
-  const show = quizCombo >= 2;
-  pill.classList.toggle('hidden', !show);
-  if (show) {
-    text.textContent = `🔥 x${quizCombo}`;
-    replayAnim(pill, 'anim-pop', 300);
-  }
-}
-
-let currentQuizChoiceWords = [];
-let currentQuizRequiredWords = [];
-
-function newQuestion(){
-  const taggedPool = filteredPool();
-  if (taggedPool.length < 6) {
-    // shouldn't normally reach the quiz screen in this state (Home disables Start), but bail out safely
-    showScreen('home');
-    return;
-  }
-  const pool = resolveRoundPool(taggedPool);
-  const done = doneCount(pool);
-  document.getElementById('quizPositionText').textContent = `${done} / ${pool.length}`;
-  document.getElementById('quizProgressFill').style.width = pool.length ? `${(done / pool.length) * 100}%` : '0%';
-  document.getElementById('scoreOut').textContent = score;
-  syncQuizComboUI();
-
-  // once a word is answered correctly it's "done" and stops appearing as a question this round;
-  // wrong/don't-know words keep coming back until they're answered correctly
-  if (done === pool.length) {
-    showScreen('results');
-    return;
-  }
-
-  clearTimeout(quizAutoAdvanceTimer);
-  quizAutoAdvanceTimer = null;
-  const questionBox = document.getElementById('questionBox');
-  questionBox.querySelectorAll('.hzq-score-float, .hzq-confetti-host').forEach((n) => n.remove());
-  questionBox.classList.remove('revealed', 'correct', 'wrong', 'anim-correct-pulse', 'anim-shake');
-  replayAnim(questionBox, 'anim-card-slide', 260);
-  questionBox.onclick = null;
-  const feedback = document.getElementById('feedback');
-  feedback.textContent = '';
-  feedback.className = 'feedback';
-  document.getElementById('quizRevealActions').classList.add('hidden');
-  document.getElementById('quizMetaList').classList.add('hidden');
-  const quizNextBtn = document.getElementById('quizNextBtn');
-  quizNextBtn.classList.add('hidden');
-  quizNextBtn.onclick = null;
-  const dontKnowWrap = document.getElementById('dontKnowWrap');
-  const dontKnowBtn = document.getElementById('dontKnowBtn');
-  dontKnowBtn.disabled = false;
-  dontKnowWrap.classList.remove('hidden');
-
-  const candidates = pool.filter(w => !roundDoneKeys.has(statKey(w.c, w.m)));
-  const word = weightedPick(candidates, lastWord);
-  currentQuizWord = word;
-  lastWord = statKey(word.c, word.m);
-
-  const isListening = quizMode === 'listening';
-  const listenBar = document.getElementById('quizListenBar');
-  const listenPrompt = document.getElementById('quizListenPrompt');
-  const listenPlayBtn = document.getElementById('quizListenPlayBtn');
-  const listenSlowBtn = document.getElementById('quizListenSlowBtn');
-  const qMain = document.getElementById('qMain');
-  qMain.textContent = word.c;
-  qMain.classList.toggle('hidden', isListening);
-  listenBar.classList.toggle('hidden', !isListening);
-  listenPrompt.classList.toggle('hidden', !isListening);
-  questionBox.classList.toggle('is-listening', isListening);
-  listenPlayBtn.classList.remove('is-playing');
-  if (isListening) {
-    listenPlayBtn.onclick = (e) => { e.stopPropagation(); playListeningAudio(word.c, 0.9); };
-    listenSlowBtn.onclick = (e) => { e.stopPropagation(); playListeningAudio(word.c, 0.65); };
-    playListeningAudio(word.c, 0.9);
-  } else {
-    listenPlayBtn.onclick = null;
-    listenSlowBtn.onclick = null;
-  }
-
-  document.getElementById('qTags').innerHTML = word.tags.map(badgeHTML).join('');
-
-  // hard mode: a genuinely polyphonic character (see clusterSenses) requires selecting every
-  // one of its senses, not just `word` — degrades to [word] (today's single-answer behavior)
-  // whenever hard mode is off, in Listening mode (single spoken pronunciation), or when the
-  // character only has one sense in this pool
-  const requiredWords = isListening ? [word] : requiredSensesFor(word, pool);
-  currentQuizRequiredWords = requiredWords;
-  const isMultiSense = requiredWords.length > 1;
-  const selected = new Set(); // statKeys of currently-tapped cells, multi-sense mode only
-
-  const multiSelectHint = document.getElementById('multiSelectHint');
-  multiSelectHint.classList.toggle('hidden', !isMultiSense);
-  if (isMultiSense) multiSelectHint.textContent = `This word has ${requiredWords.length} meanings — select all that apply`;
-
-  const submitBtn = document.getElementById('submitAnswerBtn');
-  submitBtn.classList.toggle('hidden', !isMultiSense);
-  submitBtn.disabled = true;
-
-  const hintBtn = document.getElementById('hintBtn');
-  const hintText = document.getElementById('hintText');
-  const quizKnownParts = document.getElementById('quizKnownParts');
-  const quizNoteDisplay = document.getElementById('quizNoteDisplay');
-  const quizNoteEditor = document.getElementById('quizNoteEditor');
-  hintText.textContent = '';
-  hintText.classList.add('hidden');
-  quizKnownParts.innerHTML = '';
-  quizKnownParts.classList.add('hidden');
-  quizNoteDisplay.textContent = '';
-  quizNoteDisplay.classList.add('hidden');
-  quizNoteEditor.classList.add('hidden');
-  const wordNoteKey = statKey(word.c, word.m);
-  const hasHint = requiredWords.some(w => w.topic || w.pos)
-    || !!notesMap[wordNoteKey]
-    || (!isListening && knownPartsForWord(word.c, getKnownComponentSet()).length > 0);
-  hintBtn.classList.toggle('hidden', !hasHint);
-  hintBtn.onclick = (e) => {
-    e.stopPropagation();
-    const hintParts = requiredWords.map(w => {
-      const parts = [w.topic, w.pos].filter(Boolean).join(' · ');
-      return isMultiSense ? `${spacedPinyin(w.p)}: ${parts}` : parts;
-    }).filter(Boolean).join(' | ');
-    if (hintParts) {
-      hintText.textContent = hintParts;
-      hintText.classList.remove('hidden');
-    }
-    if (!isListening) renderKnownPartsStrip('quizKnownParts', word.c);
-    if (notesMap[wordNoteKey]) {
-      quizNoteDisplay.textContent = `📝 ${notesMap[wordNoteKey]}`;
-      quizNoteDisplay.classList.remove('hidden');
-    }
-    hintBtn.classList.add('hidden');
-  };
-
-  const opts = document.getElementById('options');
-  opts.innerHTML = '';
-  opts.classList.remove('hidden');
-
-  const distractorSource = pool.length >= 6 ? pool : taggedPool;
-  const numChoices = Math.min(6, distractorSource.length);
-  let choiceWords;
-  if (isMultiSense) {
-    const requiredKeys = new Set(requiredWords.map(w => statKey(w.c, w.m)));
-    const distractorPool = distractorSource.filter(w => !requiredKeys.has(statKey(w.c, w.m)));
-    const distractors = pickDistractors(distractorPool, word, Math.max(0, numChoices - requiredWords.length));
-    choiceWords = [...requiredWords, ...distractors].sort(() => Math.random() - 0.5);
-  } else {
-    const distractors = pickDistractors(distractorSource, word, numChoices - 1, { avoidHomophones: isListening });
-    choiceWords = [...distractors, word].sort(() => Math.random() - 0.5);
-  }
-
-  let answered = false;
-  function finishQuestion(outcome){ // outcome: 'correct' | 'wrong' | 'dontknow'
-    if (answered) return;
-    answered = true;
-    if (document.activeElement) document.activeElement.blur();
-    total++;
-    if (isMultiSense) {
-      // credit/penalize each required sense individually based on whether it was actually
-      // selected, regardless of the overall exact-match outcome — so per-word mastery stays
-      // meaningful even when the question came out wrong because a sibling sense was missed
-      if (outcome === 'correct') {
-        score++;
-        requiredWords.forEach(w => { bumpStat(w.c, w.m, 'correct'); roundDoneKeys.add(statKey(w.c, w.m)); });
-      } else if (outcome === 'dontknow') {
-        requiredWords.forEach(w => { bumpStat(w.c, w.m, 'dontknow'); roundMissedKeys.add(statKey(w.c, w.m)); });
-      } else {
-        roundMissedKeys.add(statKey(word.c, word.m));
-        requiredWords.forEach(w => {
-          const k = statKey(w.c, w.m);
-          if (selected.has(k)) { bumpStat(w.c, w.m, 'correct'); }
-          else { bumpStat(w.c, w.m, 'wrong'); roundMissedKeys.add(k); }
-        });
-      }
-    } else if (outcome === 'correct') {
-      score++; bumpStat(word.c, word.m, 'correct');
-      roundDoneKeys.add(statKey(word.c, word.m));
-    } else {
-      bumpStat(word.c, word.m, outcome);
-      roundMissedKeys.add(statKey(word.c, word.m));
-    }
-    // reveal a single flashcard-style answer, matching the Word Detail screen's layout
-    // (character + pinyin + meaning + topic/POS per sense), tinted green/red for correct/wrong
-    // instead of the list's own accent color; it auto-advances after a couple seconds, but
-    // tapping/clicking the card or the thumb-zone Next button jumps ahead immediately.
-    if (outcome === 'correct') {
-      quizCombo++;
-      if (quizCombo > quizBestCombo) quizBestCombo = quizCombo;
-      if (quizCombo >= 3) playComboSfx(prefs.state.sfxEnabled);
-      else playCorrectSfx(prefs.state.sfxEnabled);
-    } else {
-      quizCombo = 0;
-      playSoftMissSfx(prefs.state.sfxEnabled);
-    }
-    syncQuizComboUI();
-    recordActivity();
-    opts.classList.add('hidden');
-    listenPrompt.classList.add('hidden');
-    listenPlayBtn.classList.remove('is-playing');
-    qMain.classList.remove('hidden');
-    dontKnowWrap.classList.add('hidden');
-    hintBtn.classList.add('hidden');
-    hintText.classList.add('hidden');
-    multiSelectHint.classList.add('hidden');
-    submitBtn.classList.add('hidden');
-    feedback.innerHTML = requiredWords.map(w => `
-      <div class="feedback-sense">
-        ${isMultiSense ? `<span class="feedback-tags">${w.tags.map(badgeHTML).join('')}</span>` : ''}
-        <span class="feedback-pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
-        <span class="feedback-meaning">${escapeHTML(displayMeaning(w))}</span>
-      </div>
-    `).join('');
-    feedback.className = 'feedback revealed';
-    document.getElementById('quizMetaList').innerHTML = requiredWords.map(w => `
-      <div class="detail-meta-row"><span class="detail-meta-label">${isMultiSense ? escapeHTML(spacedPinyin(w.p)) + ' — Topic' : 'Topic'}</span><span class="detail-meta-value">${escapeHTML(w.topic) || '—'}</span></div>
-      <div class="detail-meta-row"><span class="detail-meta-label">${isMultiSense ? escapeHTML(spacedPinyin(w.p)) + ' — Part of speech' : 'Part of speech'}</span><span class="detail-meta-value">${escapeHTML(w.pos) || '—'}</span></div>
-    `).join('');
-    document.getElementById('quizMetaList').classList.remove('hidden');
-    document.getElementById('scoreOut').textContent = score;
-    saveSession();
-    if (prefs.state.autoPlaySound) speak(word.c);
-    questionBox.classList.add('revealed', outcome === 'correct' ? 'correct' : 'wrong');
-    if (outcome === 'correct') {
-      replayAnim(questionBox, 'anim-correct-pulse', 280);
-      spawnFloatingScore(questionBox, quizCombo >= 3 ? `+1 · ${quizCombo}x combo!` : '+1');
-      if (quizCombo >= 2) spawnConfettiBurst(questionBox);
-    } else {
-      replayAnim(questionBox, 'anim-shake', 340);
-    }
-    replayAnim(feedback, 'anim-reveal-up', 220);
-    replayAnim(document.getElementById('quizMetaList'), 'anim-reveal-up', 220);
-    replayAnim(document.getElementById('quizRevealActions'), 'anim-reveal-up', 220);
-    replayAnim(quizNextBtn, 'anim-reveal-up', 220);
-    let advanced = false;
-    const advance = () => {
-      if (advanced) return;
-      advanced = true;
-      clearTimeout(quizAutoAdvanceTimer);
-      quizAutoAdvanceTimer = null;
-      questionBox.onclick = null;
-      quizNextBtn.onclick = null;
-      newQuestion();
-    };
-    questionBox.onclick = advance;
-    const revealActions = document.getElementById('quizRevealActions');
-    const detailBtn = document.getElementById('quizWordDetailBtn');
-    const revealedSpeakBtn = document.getElementById('quizRevealedSpeakBtn');
-    if (revealedSpeakBtn) {
-      revealedSpeakBtn.onclick = (e) => { e.stopPropagation(); speak(word.c); };
-    }
-    const noteBtn = document.getElementById('quizNoteBtn');
-    const noteIn = document.getElementById('quizNoteInput');
-    const noteSaveBtn = document.getElementById('quizNoteSaveBtn');
-    renderKnownPartsStrip('quizKnownParts', word.c);
-    const refreshQuizNote = () => {
-      const n = notesMap[wordNoteKey] || '';
-      quizNoteDisplay.classList.toggle('hidden', !n);
-      if (n) quizNoteDisplay.textContent = `📝 ${n}`;
-      noteBtn.textContent = n ? '📝 Edit note' : '📝 + Note';
-    };
-    refreshQuizNote();
-    noteBtn.onclick = (e) => {
-      e.stopPropagation();
-      clearTimeout(quizAutoAdvanceTimer);
-      quizAutoAdvanceTimer = null;
-      noteIn.value = notesMap[wordNoteKey] || '';
-      quizNoteEditor.classList.toggle('hidden');
-      if (!quizNoteEditor.classList.contains('hidden')) noteIn.focus();
-    };
-    quizNoteEditor.onclick = (e) => e.stopPropagation();
-    const saveQuizNote = () => {
-      setWordNote(wordNoteKey, noteIn.value);
-      quizNoteEditor.classList.add('hidden');
-      refreshQuizNote();
-    };
-    noteSaveBtn.onclick = (e) => { e.stopPropagation(); saveQuizNote(); };
-    noteIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); saveQuizNote(); } };
-
-    detailBtn.onclick = (e) => {
-      e.stopPropagation();
-      clearTimeout(quizAutoAdvanceTimer);
-      quizAutoAdvanceTimer = null;
-      charNavStack = [() => showScreen('quiz')];
-      detailWord = word;
-      showScreen('wordDetail');
-    };
-    revealActions.classList.remove('hidden');
-    // the round's last word (this answer clears the pool) leads straight into the results
-    // screen — leave that reveal on-screen until the player taps it instead of auto-advancing,
-    // so they get a moment to see the round's final answer before "Round complete" appears.
-    // Checked by re-reading live stats rather than predicting a delta, since a correct
-    // multi-sense answer can mark 2+ pool entries done in one go, not just `word` alone.
-    const isRoundFinisher = outcome === 'correct' && pool.every(w => roundDoneKeys.has(statKey(w.c, w.m)));
-    document.getElementById('quizRevealTip').textContent = isRoundFinisher
-      ? 'Tap Next or press Enter to see results'
-      : 'Tap Next or press Enter for next';
-    quizNextBtn.textContent = isRoundFinisher ? 'See results →' : 'Next word →';
-    quizNextBtn.classList.remove('hidden');
-    quizNextBtn.onclick = advance;
-    if (!isRoundFinisher) {
-      quizAutoAdvanceTimer = setTimeout(() => { if (screen === 'quiz') advance(); }, 2500);
-    }
-  }
-
-  function scoreMultiSelect(){
-    const requiredKeys = new Set(requiredWords.map(w => statKey(w.c, w.m)));
-    if (selected.size !== requiredKeys.size) return 'wrong';
-    for (const k of selected) if (!requiredKeys.has(k)) return 'wrong';
-    return 'correct';
-  }
-
-  currentQuizChoiceWords = choiceWords;
-  function renderActiveQuizChoices(){
-    opts.innerHTML = '';
-    const listenStyle = prefs.state.listeningChoiceStyle;
-    choiceWords.forEach((cw, idx) => {
-      const cell = document.createElement('div');
-      cell.className = isListening ? `option-main is-listen-choice is-listen-${listenStyle}` : 'option-main';
-      cell.setAttribute('role', 'button');
-      cell.setAttribute('tabindex', '0');
-      if (isListening) {
-        if (listenStyle === 'hanzi') {
-          cell.innerHTML = `
-            <span class="option-key" aria-hidden="true">${idx + 1}</span>
-            <span class="option-hanzi">${escapeHTML(cw.c)}</span>
-          `;
-        } else if (listenStyle === 'meaning') {
-          cell.innerHTML = `
-            <span class="option-key" aria-hidden="true">${idx + 1}</span>
-            <span class="option-meaning">${escapeHTML(displayMeaning(cw))}</span>
-          `;
-        } else {
-          cell.innerHTML = `
-            <span class="option-key" aria-hidden="true">${idx + 1}</span>
-            <span class="option-hanzi">${escapeHTML(cw.c)}</span>
-            <span class="option-meaning">${escapeHTML(displayMeaning(cw))}</span>
-          `;
-        }
-      } else {
-        cell.innerHTML = `
-          <span class="option-key" aria-hidden="true">${idx + 1}</span>
-          <span class="option-top">
-            <span class="option-pinyin">${escapeHTML(spacedPinyin(cw.p))}</span>
-            <button class="speak-btn" type="button" aria-label="play audio">🔊</button>
-          </span>
-          <span class="option-meaning">${escapeHTML(displayMeaning(cw))}</span>
-        `;
-        cell.querySelector('.speak-btn').onclick = (e) => { e.stopPropagation(); speak(cw.c); };
-      }
-      if (isMultiSense) {
-        const cwKey = statKey(cw.c, cw.m);
-        if (selected.has(cwKey)) cell.classList.add('selected');
-        cell.onclick = () => {
-          if (answered) return;
-          if (selected.has(cwKey)) { selected.delete(cwKey); cell.classList.remove('selected'); }
-          else { selected.add(cwKey); cell.classList.add('selected'); }
-          submitBtn.disabled = selected.size === 0;
-        };
-      } else {
-        cell.onclick = () => finishQuestion(cw === word ? 'correct' : 'wrong');
-      }
-      cell.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && cell.onclick) { e.preventDefault(); cell.onclick(); } };
-      opts.appendChild(cell);
-    });
-  }
-  opts._rerenderChoices = renderActiveQuizChoices;
-  renderActiveQuizChoices();
-
-  submitBtn.onclick = () => finishQuestion(scoreMultiSelect());
-  dontKnowBtn.onclick = () => finishQuestion('dontknow');
-}
-
-function renderResults(){
-  playCompleteSfx(prefs.state.sfxEnabled);
-  const resultsHero = document.querySelector('#resultsScreen .results-hero');
-  if (resultsHero) {
-    replayAnim(resultsHero.querySelector('.done-fox'), 'anim-fox-hop', 560);
-    if (total > 0 && (score / total) >= 0.7) spawnConfettiBurst(resultsHero);
-  }
-  const taggedPool = filteredPool();
-  const pool = resolveRoundPool(taggedPool);
-  const missed = pool.filter(w => roundMissedKeys.has(statKey(w.c, w.m)));
-
-  const bestComboEl = document.getElementById('resultsBestCombo');
-  if (bestComboEl) {
-    const showCombo = quizBestCombo >= 2;
-    bestComboEl.classList.toggle('hidden', !showCombo);
-    if (showCombo) bestComboEl.textContent = `Best combo: 🔥 x${quizBestCombo}`;
-  }
-
-  const tv = tintOf(primaryTag([...activeTags]));
-  document.getElementById('scoreCircle').style.background = `var(${tv.bg})`;
-  const resultScore = document.getElementById('resultScore');
-  resultScore.style.color = `var(${tv.text})`;
-  resultScore.textContent = score;
-  document.getElementById('resultTotal').textContent = '/' + total;
-
-  document.getElementById('missedTitle').textContent = `Missed this round (${missed.length})`;
-  const box = document.getElementById('missedList');
-  box.innerHTML = '';
-  if (missed.length === 0) {
-    box.innerHTML = '<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No missed words this round — nice!</div>';
-  } else {
-    missed.forEach(w => box.appendChild(buildWordRow(w, null, null, 'results')));
-  }
-}
-
+/* ---------- Quiz & Home launcher controls (quiz UI lives in js/quiz-ui.js, flashcards in js/flashcards-ui.js) ---------- */
 document.getElementById('playAgainBtn').onclick = () => {
   // replay the exact same roundKeys without deleting lifetime statsMap (quiz + writing history)
   roundDoneKeys = new Set();
   roundMissedKeys = new Set();
   score = 0; total = 0;
-  quizCombo = 0; quizBestCombo = 0;
+  quizCtrl.resetCombo();
   saveSession();
   showScreen('quiz');
 };
@@ -2922,7 +2006,7 @@ document.getElementById('startBtn').onclick = () => {
   // whatever round was already in progress instead
   quizMode = 'reading';
   clearRoundState();
-  quizCombo = 0; quizBestCombo = 0;
+  quizCtrl.resetCombo();
   saveSession();
   showScreen('quiz');
 };
@@ -2957,21 +2041,12 @@ document.getElementById('homeQuickListenBtn').onclick = () => {
   }
   quizMode = 'listening';
   clearRoundState();
-  quizCombo = 0;
-  quizBestCombo = 0;
+  quizCtrl.resetCombo();
   saveSession();
   showScreen('quiz');
 };
-document.getElementById('homeQuickFlashcardsBtn').onclick = () => {
-  screenBeforeFlashcards = 'home';
-  flashcardMode = 'char';
-  startFlashcards(pickHomeLauncherPool(10));
-};
-document.getElementById('homeQuickWriteBtn').onclick = () => {
-  screenBeforeFlashcards = 'home';
-  flashcardMode = 'writing';
-  startFlashcards(pickHomeLauncherPool(10));
-};
+document.getElementById('homeQuickFlashcardsBtn').onclick = () => flashcardsCtrl.start(pickHomeLauncherPool(10), { from: 'home', mode: 'char' });
+document.getElementById('homeQuickWriteBtn').onclick = () => flashcardsCtrl.start(pickHomeLauncherPool(10), { from: 'home', mode: 'writing' });
 
 document.querySelectorAll('[data-quick-quiz]').forEach((btn) => {
   btn.onclick = () => {
@@ -2985,8 +2060,7 @@ document.querySelectorAll('[data-quick-quiz]').forEach((btn) => {
     quizMode = 'reading';
     roundSize = size;
     clearRoundState();
-    quizCombo = 0;
-    quizBestCombo = 0;
+    quizCtrl.resetCombo();
     saveSession();
     renderRoundSizeOptions();
     updateHomePoolCount();
@@ -3007,13 +2081,11 @@ function closeSettingsModal(){
 }
 function showScreen(name, options = {}){
   if (name !== screen) stopSpeech();
-  if (name !== 'quiz') {
-    clearTimeout(quizAutoAdvanceTimer);
-    quizAutoAdvanceTimer = null;
+  if (name !== 'quiz' && quizCtrl) {
+    quizCtrl.cancelAutoAdvance();
   }
-  if (name !== 'flashcards') {
-    cancelFlashcardExit();
-    teardownInlineWrite();
+  if (name !== 'flashcards' && flashcardsCtrl) {
+    flashcardsCtrl.teardown();
   }
   if (name !== 'reader' && readerCtrl) {
     readerCtrl.closePopover();
@@ -3047,9 +2119,9 @@ function showScreen(name, options = {}){
   if (name === 'home') { renderTopicFilter(); updateHomePoolCount(); }
   if (name === 'learningHome') renderLearningHome();
   if (name === 'reader') readerCtrl.render();
-  if (name === 'flashcards') renderFlashcard();
-  if (name === 'quiz' && !options.preserveQuestion) newQuestion();
-  if (name === 'results') renderResults();
+  if (name === 'flashcards') flashcardsCtrl.render();
+  if (name === 'quiz' && !options.preserveQuestion) quizCtrl.newQuestion();
+  if (name === 'results') quizCtrl.renderResults();
   if (name === 'chapterProgress') renderChapterProgressScreen();
   if (name === 'wordDecks') { renderListFilterOptions(); renderDeckTopicFilter(); renderList(); }
   if (name === 'myProgress') renderProgress();
@@ -3252,12 +2324,6 @@ document.getElementById('chapterProgressBackBtn').onclick = () => {
 };
 document.getElementById('openAddWordBtn').onclick = () => showScreen('addWord');
 document.getElementById('addWordBackBtn').onclick = () => showScreen('wordDecks');
-document.getElementById('flashcardTypeForm').onsubmit = submitTypedCharacters;
-document.getElementById('flashcardNextBtn').onclick = nextFlashcard;
-document.getElementById('flashcardInputModeBtn').onclick = (e) => {
-  e.stopPropagation();
-  setWritingInputMode(prefs.state.writingInputMode === 'type' ? 'draw' : 'type');
-};
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !document.getElementById('settingsScreen').classList.contains('hidden')) {
     e.preventDefault();
@@ -3270,61 +2336,9 @@ document.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
 
   if (screen === 'quiz') {
-    const questionBox = document.getElementById('questionBox');
-    const revealed = questionBox.classList.contains('revealed');
-    if (revealed) {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        if (questionBox.onclick) questionBox.onclick();
-      } else if (e.key.toLowerCase() === 'r' && currentQuizWord) {
-        e.preventDefault();
-        speak(currentQuizWord.c);
-      }
-      return;
-    }
-    if (e.key >= '1' && e.key <= '6') {
-      const idx = Number(e.key) - 1;
-      const cells = document.getElementById('options').children;
-      if (cells[idx]) { e.preventDefault(); cells[idx].click(); }
-    } else if (e.key === 'Enter') {
-      const submitBtn = document.getElementById('submitAnswerBtn');
-      if (!submitBtn.classList.contains('hidden') && !submitBtn.disabled) {
-        e.preventDefault();
-        submitBtn.click();
-      }
-    } else if (e.key.toLowerCase() === 'r' && quizMode === 'listening' && currentQuizWord) {
-      e.preventDefault();
-      playListeningAudio(currentQuizWord.c, 0.9);
-    } else if (e.key.toLowerCase() === 'h') {
-      const hintBtn = document.getElementById('hintBtn');
-      if (!hintBtn.classList.contains('hidden')) {
-        e.preventDefault();
-        hintBtn.click();
-      }
-    }
+    quizCtrl.handleKeydown(e);
   } else if (screen === 'flashcards') {
-    if (flashcardIndex >= flashcardPool.length) return;
-    const w = flashcardPool[flashcardIndex];
-    const writing = flashcardMode === 'writing';
-    if (e.key.toLowerCase() === 'r' && w) {
-      e.preventDefault();
-      speak(w.c);
-    } else if (e.key === ' ' || e.key === 'Enter') {
-      if (!flashcardRevealed && !writing) {
-        e.preventDefault();
-        revealFlashcard();
-      } else if (flashcardRevealed && !document.getElementById('flashcardNextBtn').classList.contains('hidden')) {
-        e.preventDefault();
-        nextFlashcard();
-      }
-    } else if (flashcardRevealed && !writing) {
-      if (e.key === '1') { e.preventDefault(); rateAndAdvance('unknown'); }
-      else if (e.key === '2') { e.preventDefault(); rateAndAdvance('hesitant'); }
-      else if (e.key === '3') { e.preventDefault(); rateAndAdvance('instant'); }
-    } else if (flashcardRevealed && writing && !flashcardTypeChecked) {
-      if (e.key === '1') { e.preventDefault(); rateWritingAndAdvance(false); }
-      else if (e.key === '2') { e.preventDefault(); rateWritingAndAdvance(true); }
-    }
+    flashcardsCtrl.handleKeydown(e);
   }
 });
 document.getElementById('wordDetailBackBtn').onclick = charNavBack;
@@ -3335,13 +2349,6 @@ document.getElementById('detailStrokeReplayBtn').onclick = () => {
 };
 document.getElementById('detailSpeed1xBtn').onclick = () => setStrokeAnimSpeed(1);
 document.getElementById('detailSpeed2xBtn').onclick = () => setStrokeAnimSpeed(2);
-document.getElementById('flashcardStrokeReplayBtn').onclick = (e) => {
-  e.stopPropagation();
-  const c = document.getElementById('flashcardStrokeAnim');
-  if (c._word) renderStrokeAnimation(c, c._word, undefined, c._animOpts);
-};
-document.getElementById('flashcardSpeed1xBtn').onclick = (e) => { e.stopPropagation(); setStrokeAnimSpeed(1); };
-document.getElementById('flashcardSpeed2xBtn').onclick = (e) => { e.stopPropagation(); setStrokeAnimSpeed(2); };
 document.querySelectorAll('#themeModeRow [data-theme-mode]').forEach((btn) => {
   btn.onclick = () => prefs.setThemeMode(btn.dataset.themeMode);
 });
@@ -3419,32 +2426,17 @@ function displayMeaning(w){
 function refreshActiveScreenForLanguage(){
   if (screen === 'wordDecks') renderList();
   else if (screen === 'wordDetail') renderWordDetail();
-  else if (screen === 'flashcards') renderFlashcard();
+  else if (screen === 'flashcards') flashcardsCtrl.render();
   else if (screen === 'myProgress') renderProgress();
   else if (screen === 'reader' && readerCtrl) readerCtrl.render();
-  else if (screen === 'results') renderResults();
+  else if (screen === 'results') quizCtrl.renderResults();
   else if (screen === 'componentFamily') renderComponentFamily();
-  else if (screen === 'quiz') {
-    const opts = document.getElementById('options');
-    if (opts && typeof opts._rerenderChoices === 'function' && !opts.classList.contains('hidden')) {
-      opts._rerenderChoices();
-    } else {
-      document.querySelectorAll('#options .option-meaning').forEach((el, idx) => {
-        if (currentQuizChoiceWords[idx]) el.textContent = displayMeaning(currentQuizChoiceWords[idx]);
-      });
-    }
-    document.querySelectorAll('#feedback .feedback-meaning').forEach((el, idx) => {
-      if (currentQuizRequiredWords[idx]) el.textContent = displayMeaning(currentQuizRequiredWords[idx]);
-    });
-  }
+  else if (screen === 'quiz') quizCtrl.refreshForLanguage();
 }
 document.querySelectorAll('#listenStyleRow [data-listen-style]').forEach((btn) => {
   btn.onclick = () => {
     prefs.setListeningChoiceStyle(btn.dataset.listenStyle);
-    const opts = document.getElementById('options');
-    if (screen === 'quiz' && opts && typeof opts._rerenderChoices === 'function' && !opts.classList.contains('hidden')) {
-      opts._rerenderChoices();
-    }
+    quizCtrl.refreshChoices();
   };
 });
 document.querySelectorAll('#meaningLangRow .mode-switch-btn').forEach((btn) => {
@@ -3574,7 +2566,63 @@ document.getElementById('checkUpdateBtn').onclick = async () => {
   location.reload();
 };
 
-/* ---------- Character Grid & Interactive Reader controllers ---------- */
+/* ---------- Quiz, Character Grid & Interactive Reader controllers ---------- */
+const quizCtrl = createQuizController({
+  getBuiltinLists: () => BUILTIN_LISTS,
+  getActiveTags: () => activeTags,
+  getCombinedPool: combinedPool,
+  getFilteredPool: filteredPool,
+  resolveRoundPool,
+  doneCount,
+  getRoundDoneKeys: () => roundDoneKeys,
+  getRoundMissedKeys: () => roundMissedKeys,
+  getQuizMode: () => quizMode,
+  getScore: () => score,
+  getTotal: () => total,
+  getScreen: () => screen,
+  getPrefsState: () => prefs.state,
+  getNotesMap: () => notesMap,
+  getKnownComponentSet,
+  displayMeaning,
+  badgeHTML,
+  tintOf,
+  primaryTag,
+  renderKnownPartsStrip,
+  buildWordRow,
+  onIncrementScore: () => { score++; },
+  onIncrementTotal: () => { total++; },
+  bumpStat,
+  recordActivity,
+  saveSession,
+  setWordNote,
+  showScreen,
+  openWordDetailFromQuiz: (word) => {
+    charNavStack = [() => showScreen('quiz')];
+    detailWord = word;
+    showScreen('wordDetail');
+  },
+});
+const flashcardsCtrl = createFlashcardsController({
+  sessionKey: FLASHCARD_SESSION_KEY,
+  getBasePool: basePool,
+  getCombinedPool: combinedPool,
+  getLearningPool: learningPool,
+  getLearningList: () => learningList,
+  setLearningList: (list) => { learningList = list; },
+  getChapterProgress: () => chapterProgress,
+  setChapterProgress,
+  getScreen: () => screen,
+  getPrefs: () => prefs,
+  getNotesMap: () => notesMap,
+  setWordNote,
+  displayMeaning,
+  badgeHTML,
+  renderKnownPartsStrip,
+  rateFlashcard,
+  bumpStat,
+  recordActivity,
+  showScreen,
+});
 const charGridCtrl = createCharGridController({
   getCombinedPool: combinedPool,
   getStatusMap: () => statusMap,
@@ -3583,7 +2631,7 @@ const charGridCtrl = createCharGridController({
   setWordStatus,
   batchSetWordStatus,
   openWordDetail: (w, from) => showWordDetail(w, from),
-  startFlashcards: (pool, from, mode) => { screenBeforeFlashcards = from; flashcardMode = mode; startFlashcards(pool); },
+  startFlashcards: (pool, from, mode) => flashcardsCtrl.start(pool, { from, mode }),
   startPracticeRound,
 });
 const readerCtrl = createReaderController({
@@ -3606,7 +2654,7 @@ const readerCtrl = createReaderController({
     renderListFilterOptions();
     renderTagOptions();
   },
-  startFlashcards: (pool, from, mode) => { screenBeforeFlashcards = from; flashcardMode = mode; startFlashcards(pool); },
+  startFlashcards: (pool, from, mode) => flashcardsCtrl.start(pool, { from, mode }),
   startPracticeRound,
 });
 
@@ -3746,7 +2794,7 @@ cloudSync.init();
 const launchMode = (() => {
   try { return new URLSearchParams(window.location.search).get('mode'); } catch (e) { return null; }
 })();
-const flashcardResumed = loadFlashcardSession();
+const flashcardResumed = flashcardsCtrl.loadSession();
 const lastStudyMode = localStorage.getItem(LAST_STUDY_MODE_KEY);
 if (launchMode === 'learning') {
   showScreen('learningHome');
