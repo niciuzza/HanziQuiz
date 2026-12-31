@@ -3876,6 +3876,139 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
 .settings-update-btn{ color:var(--text-secondary); }
 .settings-modal-card .app-version-footer{ margin-top:2px; padding:4px; }
 
+/* Account & Cloud Sync card inside Settings */
+.cloud-sync-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.cloud-sync-badge{
+  font-size:11.5px;
+  font-weight:700;
+  padding:3px 9px;
+  border-radius:999px;
+  background:var(--surface-1);
+  color:var(--text-secondary);
+  border:1px solid var(--border);
+  white-space:nowrap;
+}
+.cloud-sync-badge.is-synced{
+  background:var(--mint-bg);
+  color:var(--mint-text);
+  border-color:transparent;
+}
+.cloud-sync-badge.is-syncing{
+  background:var(--butter-bg);
+  color:var(--butter-text);
+  border-color:transparent;
+}
+.cloud-sync-badge.is-error{
+  background:var(--danger-bg);
+  color:var(--danger-text);
+  border-color:var(--danger-border);
+}
+.cloud-sync-card{
+  padding:14px;
+  border-radius:16px;
+  background:var(--surface-1);
+  border:1px solid var(--border);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.cloud-sync-desc{
+  margin:0 0 10px;
+  font-size:12.5px;
+  color:var(--text-secondary);
+  line-height:1.45;
+}
+.cloud-google-btn{
+  width:100%;
+  min-height:44px;
+  padding:10px 14px;
+  border-radius:13px;
+  border:1.5px solid var(--border-strong);
+  background:var(--surface-2);
+  color:var(--text-primary);
+  font-size:13.5px;
+  font-weight:700;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  cursor:pointer;
+  transition:transform 140ms cubic-bezier(.16, 1, .3, 1), background-color 150ms ease, border-color 150ms ease;
+}
+.cloud-google-btn:hover:not(:disabled){
+  background:var(--surface-1);
+  border-color:var(--accent-solid);
+}
+.cloud-google-btn:active:not(:disabled){
+  transform:scale(.97);
+}
+.cloud-google-btn:disabled{
+  opacity:.55;
+  cursor:default;
+}
+.cloud-privacy-note{
+  margin:8px 0 0;
+  font-size:11.5px;
+  color:var(--text-muted);
+  line-height:1.4;
+}
+.cloud-user-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin-bottom:10px;
+}
+.cloud-user-info{ min-width:0; }
+.cloud-user-name{
+  margin:0;
+  font-size:13.5px;
+  font-weight:700;
+  color:var(--text-primary);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.cloud-user-email{
+  margin:2px 0 0;
+  font-size:12px;
+  color:var(--text-muted);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.cloud-action-row{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:8px;
+}
+.cloud-delete-btn{
+  margin-top:8px;
+  width:100%;
+  padding:7px 10px;
+  border-radius:10px;
+  border:none;
+  background:transparent;
+  color:var(--danger-text);
+  font-size:12px;
+  font-weight:600;
+  cursor:pointer;
+}
+.cloud-delete-btn:hover{
+  background:var(--danger-bg);
+}
+.cloud-sync-note{
+  margin:0;
+  font-size:12px;
+  color:var(--text-secondary);
+  line-height:1.4;
+}
+
 @media (max-width:639px){
   .settings-modal-backdrop{
     align-items:flex-end;

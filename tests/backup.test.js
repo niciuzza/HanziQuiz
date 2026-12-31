@@ -14,7 +14,7 @@ describe('JSON backup helpers', () => {
       settings: { theme: 'dark', palette: 'pastel' },
     }, new Date('2026-12-30T12:00:00.000Z'));
 
-    assert.equal(payload.app, 'HanZi Quiz');
+    assert.equal(payload.app, 'HanZiFox');
     assert.equal(payload.schemaVersion, 1);
     assert.equal(payload.exportedAt, '2026-12-30T12:00:00.000Z');
     assert.deepEqual(payload.activityMap, { '2026-12-30': 14 });

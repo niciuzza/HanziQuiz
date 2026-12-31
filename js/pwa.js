@@ -53,7 +53,7 @@ function buildPlatformGuideHTML(tabId, th){
       : '<ol class="pwa-guide-steps">'
         + `<li>Open this page in <b>Safari</b> and tap ${shareBadge} at the bottom bar (or top-right in Chrome on iOS).</li>`
         + '<li>Scroll down and tap <b>Add to Home Screen</b>.</li>'
-        + '<li>Tap <b>Add</b> — HanZi Quiz will open full-screen offline like a native app!</li>'
+        + '<li>Tap <b>Add</b> — HanZiFox will open full-screen offline like a native app!</li>'
         + '</ol>'
         + '<p class="pwa-guide-note">Tip: If you opened this inside an in-app browser (LINE/Facebook), copy the link and open it in Safari.</p>'
         + '<button type="button" class="outline-btn pwa-copy-link-btn" id="pwaCopyLinkBtn">🔗 Copy link for Safari</button>';
@@ -72,7 +72,7 @@ function buildPlatformGuideHTML(tabId, th){
         + '<li>Tap the menu button <b>⋮</b> in the top-right corner.</li>'
         + '<li>Tap <b>Install app</b> (or <b>Add to Home screen</b>), then confirm <b>Install</b>.</li>'
         + '</ol>'
-        + '<p class="pwa-guide-note">HanZi Quiz will appear on your Home Screen and work full-screen offline.</p>';
+        + '<p class="pwa-guide-note">HanZiFox will appear on your Home Screen and work full-screen offline.</p>';
   }
 
   if (tabId === 'mac') {
@@ -93,7 +93,7 @@ function buildPlatformGuideHTML(tabId, th){
         + '<p class="pwa-guide-subhead">Safari (macOS Sonoma+)</p>'
         + '<ol class="pwa-guide-steps">'
         + '<li>In the top menu bar, click <b>File → Add to Dock…</b></li>'
-        + '<li>Click <b>Add</b> — HanZi Quiz appears in your Dock with the fox icon!</li>'
+        + '<li>Click <b>Add</b> — HanZiFox appears in your Dock with the fox icon!</li>'
         + '</ol>'
         + '<p class="pwa-guide-subhead">Chrome / Edge on Mac</p>'
         + '<ol class="pwa-guide-steps">'
@@ -113,7 +113,7 @@ function buildPlatformGuideHTML(tabId, th){
     : '<ol class="pwa-guide-steps">'
       + '<li>Open this page in <b>Chrome</b> or <b>Microsoft Edge</b>.</li>'
       + '<li>Click the <b>Install</b> icon on the right of the address bar (or menu <b>⋮ / ⋯ → Apps / Save and share → Install this site as an app</b>).</li>'
-      + '<li>Click <b>Install</b> — HanZi Quiz will be added to your Start Menu / Desktop and work offline!</li>'
+      + '<li>Click <b>Install</b> — HanZiFox will be added to your Start Menu / Desktop and work offline!</li>'
       + '</ol>';
 }
 

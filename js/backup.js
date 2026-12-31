@@ -10,7 +10,7 @@ export function buildBackupPayload({
   statusMap, notesMap, knownComponents, savedArticles, settings,
 }, now = new Date()){
   return {
-    app: 'HanZi Quiz',
+    app: 'HanZiFox',
     schemaVersion: 1,
     exportedAt: now.toISOString(),
     build,
@@ -30,7 +30,7 @@ export function buildBackupPayload({
 export function validateBackupPayload(data){
   if (!isPlainObject(data)) return { ok: false, error: 'Backup file must contain a JSON object.' };
   const hasKnownKey = ['words', 'statsMap', 'srsMap', 'chapterProgress', 'activityMap', 'statusMap', 'notesMap'].some(k => k in data);
-  if (!hasKnownKey) return { ok: false, error: 'This file does not look like a HanZi Quiz backup.' };
+  if (!hasKnownKey) return { ok: false, error: 'This file does not look like a HanZiFox backup.' };
   if ('words' in data) {
     if (!Array.isArray(data.words)) return { ok: false, error: 'Invalid "words" field in backup.' };
     for (const w of data.words) {

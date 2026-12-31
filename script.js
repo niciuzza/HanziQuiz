@@ -37,6 +37,7 @@ import { getDisplayMeaning, getThaiMeaning } from './js/i18n-th.js';
 import {
   replayAnim, spawnConfettiBurst, spawnFloatingScore, bindInteractiveFoxes,
 } from './js/motion.js';
+import { createCloudSyncController } from './js/cloud-sync.js';
 
 const STORAGE_KEY = 'hsk-vocab-words';
 const STATS_KEY = 'hsk-vocab-stats';
@@ -267,8 +268,14 @@ function loadStats(){
     statsMap = {};
   }
 }
+let suppressCloudSync = false;
+let cloudSync = null;
+function notifyCloudMutation(){
+  if (!suppressCloudSync && cloudSync) cloudSync.scheduleSync();
+}
 function saveStats(){
   try { localStorage.setItem(STATS_KEY, JSON.stringify(statsMap)); } catch (e) {}
+  notifyCloudMutation();
 }
 
 /* ---------- spaced repetition (flashcard self-ratings only — quiz answers never touch this) ---------- */
@@ -282,6 +289,7 @@ function loadSrs(){
 }
 function saveSrs(){
   try { localStorage.setItem(SRS_KEY, JSON.stringify(srsMap)); } catch (e) {}
+  notifyCloudMutation();
 }
 function getSrs(c, m){ return srsMap[statKey(c, m)] || null; }
 function clearWordSrs(c, m){
@@ -320,6 +328,7 @@ function loadActivity(){
 }
 function saveActivity(){
   try { localStorage.setItem(ACTIVITY_KEY, JSON.stringify(activityMap)); } catch (e) {}
+  notifyCloudMutation();
 }
 function recordActivity(){
   const key = todayDateKey();
@@ -350,10 +359,10 @@ function loadExtraLearningData(){
     savedArticles = Array.isArray(a) ? a : [];
   } catch (e) { savedArticles = []; }
 }
-function saveStatusMap(){ try { localStorage.setItem(STATUS_KEY, JSON.stringify(statusMap)); } catch (e) {} }
-function saveNotesMap(){ try { localStorage.setItem(NOTES_KEY, JSON.stringify(notesMap)); } catch (e) {} }
-function saveKnownComponents(){ try { localStorage.setItem(KNOWN_COMP_KEY, JSON.stringify(manualKnownComponents)); } catch (e) {} }
-function saveSavedArticles(){ try { localStorage.setItem(SAVED_ARTICLES_KEY, JSON.stringify(savedArticles.slice(0, 30))); } catch (e) {} }
+function saveStatusMap(){ try { localStorage.setItem(STATUS_KEY, JSON.stringify(statusMap)); } catch (e) {} notifyCloudMutation(); }
+function saveNotesMap(){ try { localStorage.setItem(NOTES_KEY, JSON.stringify(notesMap)); } catch (e) {} notifyCloudMutation(); }
+function saveKnownComponents(){ try { localStorage.setItem(KNOWN_COMP_KEY, JSON.stringify(manualKnownComponents)); } catch (e) {} notifyCloudMutation(); }
+function saveSavedArticles(){ try { localStorage.setItem(SAVED_ARTICLES_KEY, JSON.stringify(savedArticles.slice(0, 30))); } catch (e) {} notifyCloudMutation(); }
 
 function setWordStatus(key, nextStatus){
   if (!key) return;
@@ -596,6 +605,7 @@ function loadWords(){
 function saveWords(){
   invalidateBasePool();
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(words)); } catch (e) {}
+  notifyCloudMutation();
 }
 
 /* ---------- tags ---------- */
@@ -974,6 +984,7 @@ function loadChapterProgress(){
 }
 function saveChapterProgress(){
   try { localStorage.setItem(CHAPTER_PROGRESS_KEY, JSON.stringify(chapterProgress)); } catch (e) {}
+  notifyCloudMutation();
 }
 function setChapterProgress(tag, chapter){
   if (chapter > 0) chapterProgress[tag] = chapter; else delete chapterProgress[tag];
@@ -3322,9 +3333,9 @@ document.querySelectorAll('#meaningLangRow .mode-switch-btn').forEach((btn) => {
 });
 prefs.setupHanziFontMenu('qFontBtn', 'qFontMenu');
 prefs.setupHanziFontMenu('flashcardFontBtn', 'flashcardFontMenu');
-document.getElementById('appVersionBtn').textContent = `HanZi Quiz · Build ${APP_BUILD}`;
+document.getElementById('appVersionBtn').textContent = `HanZiFox · Build ${APP_BUILD}`;
 document.getElementById('appVersionBtn').onclick = () => {
-  alert(`HanZi Quiz\nBuild ${APP_BUILD}\n\nWord lists:\nHSK1-6 — official HSK 3.0 vocabulary lists\nES1/ES2 — Easy Steps to Chinese 1/2 (textbooks)`);
+  alert(`HanZiFox\nBuild ${APP_BUILD}\n\nWord lists:\nHSK1-6 — official HSK 3.0 vocabulary lists\nES1/ES2 — Easy Steps to Chinese 1/2 (textbooks)`);
 };
 /* ---------- backup: export & import progress + custom words as JSON ---------- */
 function buildBackupPayload(){
@@ -3382,7 +3393,7 @@ document.getElementById('exportBackupBtn').onclick = () => {
   const dateStr = new Date().toISOString().slice(0, 10);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `hanziquiz-backup-${dateStr}.json`;
+  a.download = `hanzifox-backup-${dateStr}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -3475,6 +3486,116 @@ const readerCtrl = createReaderController({
   startPracticeRound,
 });
 
+function formatSyncTime(ts){
+  if (!ts) return '';
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (diffSec < 45) return 'just now';
+  if (diffSec < 3600) return `${Math.round(diffSec / 60)}m ago`;
+  return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+function renderCloudSyncUI(info){
+  const badge = document.getElementById('cloudSyncBadge');
+  const signedOutBox = document.getElementById('cloudSyncSignedOut');
+  const signedInBox = document.getElementById('cloudSyncSignedIn');
+  const signInBtn = document.getElementById('cloudSignInGoogleBtn');
+  const syncNowBtn = document.getElementById('cloudSyncNowBtn');
+  const noteEl = document.getElementById('cloudSyncNote');
+  if (!badge || !signedOutBox || !signedInBox) return;
+
+  badge.classList.remove('is-synced', 'is-syncing', 'is-error');
+  const signedIn = !!info.user;
+  signedOutBox.classList.toggle('hidden', signedIn);
+  signedInBox.classList.toggle('hidden', !signedIn);
+
+  if (signedIn) {
+    document.getElementById('cloudUserName').textContent = info.user.displayName || 'Google Account';
+    document.getElementById('cloudUserEmail').textContent = info.user.email || '';
+    if (syncNowBtn) syncNowBtn.disabled = info.state === 'syncing';
+  }
+  if (signInBtn) {
+    signInBtn.disabled = !info.configured || info.state === 'connecting';
+  }
+
+  if (!info.configured) {
+    badge.textContent = 'Setup needed';
+  } else if (info.state === 'connecting' || info.state === 'syncing') {
+    badge.textContent = info.state === 'connecting' ? 'Signing in…' : 'Syncing…';
+    badge.classList.add('is-syncing');
+  } else if (info.state === 'synced') {
+    const t = formatSyncTime(info.lastSyncedAt);
+    badge.textContent = t ? `✓ Synced · ${t}` : '✓ Synced';
+    badge.classList.add('is-synced');
+  } else if (info.state === 'offline-queued') {
+    badge.textContent = 'Offline · queued';
+    badge.classList.add('is-syncing');
+  } else if (info.state === 'error') {
+    badge.textContent = 'Sync issue';
+    badge.classList.add('is-error');
+  } else {
+    badge.textContent = 'Local only';
+  }
+
+  const noteText = info.note
+    || (!info.configured ? 'To enable Cloud Sync, paste your Firebase web config into js/firebase-config.js.' : '');
+  if (noteEl) {
+    noteEl.textContent = noteText;
+    noteEl.classList.toggle('hidden', !noteText);
+  }
+}
+function applyCloudMergedPayload(data){
+  suppressCloudSync = true;
+  try {
+    words = normalizeImportedWords(data.words);
+    statsMap = isPlainObject(data.statsMap) ? data.statsMap : {};
+    srsMap = isPlainObject(data.srsMap) ? data.srsMap : {};
+    chapterProgress = isPlainObject(data.chapterProgress) ? data.chapterProgress : {};
+    activityMap = isPlainObject(data.activityMap) ? data.activityMap : {};
+    statusMap = isPlainObject(data.statusMap) ? data.statusMap : {};
+    notesMap = isPlainObject(data.notesMap) ? data.notesMap : {};
+    manualKnownComponents = Array.isArray(data.knownComponents) ? data.knownComponents : [];
+    savedArticles = Array.isArray(data.savedArticles) ? data.savedArticles : [];
+    saveWords();
+    saveStats();
+    saveSrs();
+    saveChapterProgress();
+    saveActivity();
+    saveStatusMap();
+    saveNotesMap();
+    saveKnownComponents();
+    saveSavedArticles();
+    if (isPlainObject(data.settings)) prefs.applyBackupSettings(data.settings);
+    migrateRenamedKeys();
+    renderList();
+    renderListFilterOptions();
+    renderTagOptions();
+    renderRoundSizeOptions();
+    updateHomePoolCount();
+    renderHomeActionCard();
+    if (screen === 'myProgress') renderProgress();
+    else if (screen === 'reader' && readerCtrl) readerCtrl.render();
+    else if (screen === 'learningHome') renderLearningHome();
+  } finally {
+    suppressCloudSync = false;
+  }
+}
+
+cloudSync = createCloudSyncController({
+  buildLocalPayload: buildBackupPayload,
+  applyMergedPayload: applyCloudMergedPayload,
+  onStatusChange: renderCloudSyncUI,
+});
+
+document.getElementById('cloudSignInGoogleBtn').onclick = () => cloudSync.signInWithGoogle();
+document.getElementById('cloudSyncNowBtn').onclick = () => cloudSync.syncNow({ forcePull: true });
+document.getElementById('cloudSignOutBtn').onclick = () => cloudSync.signOutUser();
+document.getElementById('cloudDeleteBtn').onclick = () => {
+  const ok = confirm(
+    'Delete your cloud sync data and Firebase account?\n\n'
+    + 'Your local progress on this device will stay safe, and you can continue studying offline.'
+  );
+  if (ok) cloudSync.deleteCloudAccount();
+};
+
 /* ---------- init ---------- */
 initSpeech();
 bindInteractiveFoxes();
@@ -3489,6 +3610,7 @@ activeTags = new Set(['HSK1']); // default to HSK1 so Play is 1-tap ready like A
 loadSession(); // may override score/total/activeTags/roundSize/roundKeys with a resumed session
 migrateRenamedKeys();
 loadWords();
+cloudSync.init();
 // resume straight into an unfinished round/flashcard session on reload instead of always
 // landing on Home; newQuestion()/showScreen already handle re-rolling an invalid quiz round,
 // jumping to Results if it was already complete, or falling back to Home if the pool's too
