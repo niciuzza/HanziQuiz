@@ -177,6 +177,7 @@ const WORD_LIST_PAGE_SIZE = 100;
 let wordListRenderLimit = WORD_LIST_PAGE_SIZE;
 let searchDebounceTimer = null;
 let roundSize = 10; // 5|10|20|50|'all' — how many unique words make up the current round
+let quizMode = 'reading'; // 'reading' | 'listening'
 let roundKeys = null; // array of statKeys in the current round, or null if not yet rolled
 let roundDoneKeys = new Set(); // statKeys answered correctly in the current round (separate from lifetime statsMap)
 let roundMissedKeys = new Set(); // statKeys missed ("wrong" or "don't know") in the current round
@@ -421,6 +422,7 @@ function loadSession(){
     if (Array.isArray(s.activeTags) && s.activeTags.length) activeTags = new Set(s.activeTags);
     if (Array.isArray(s.activeTopics)) activeTopics = new Set(s.activeTopics);
     roundSize = s.roundSize || 'all';
+    quizMode = s.quizMode === 'listening' ? 'listening' : 'reading';
     roundKeys = Array.isArray(s.roundKeys) ? s.roundKeys : null;
     if (Array.isArray(s.roundDoneKeys)) {
       roundDoneKeys = new Set(s.roundDoneKeys);
@@ -437,7 +439,7 @@ function saveSession(){
       score, total,
       activeTags: [...activeTags],
       activeTopics: [...activeTopics],
-      roundSize, roundKeys,
+      roundSize, quizMode, roundKeys,
       roundDoneKeys: [...roundDoneKeys],
       roundMissedKeys: [...roundMissedKeys],
     }));
@@ -873,11 +875,15 @@ function updateResumeButton(){
     if (strip) strip.classList.add('hidden');
     return;
   }
-  resumeBtn.textContent = `▶ Resume round (${done}/${pool.length})`;
+  const isListen = quizMode === 'listening';
+  resumeBtn.textContent = isListen
+    ? `🎧 Resume Listening (${done}/${pool.length})`
+    : `▶ Resume round (${done}/${pool.length})`;
   resumeBtn.classList.remove('hidden');
   if (strip && stripText) {
-    const scope = activeTags.size ? [...activeTags].join(' + ') : 'Quiz';
-    stripText.textContent = `Unfinished · ${scope} · ${done}/${pool.length} done · Score ${score}`;
+    const scope = activeTags.size ? [...activeTags].join(' + ') : (isListen ? 'Listening' : 'Quiz');
+    const modeLabel = isListen ? 'Unfinished 🎧 Listening' : 'Unfinished';
+    stripText.textContent = `${modeLabel} · ${scope} · ${done}/${pool.length} done · Score ${score}`;
     strip.classList.toggle('hidden', !HUB_SCREENS.has(screen));
   }
 }
@@ -1111,6 +1117,7 @@ function renderLearningHome(){
   document.getElementById('learningPoolCount').textContent = `${pool.length} word${pool.length === 1 ? '' : 's'} selected`;
   document.getElementById('learningReadBtn').disabled = pool.length === 0;
   document.getElementById('learningStartBtn').disabled = pool.length === 0;
+  document.getElementById('learningListenBtn').disabled = pool.length === 0;
   document.getElementById('learningQuizBtn').disabled = pool.length === 0;
   document.getElementById('learningWritingBtn').disabled = pool.length === 0;
   const reviewDueBtn = document.getElementById('learningReviewDueBtn');
@@ -1131,7 +1138,8 @@ document.getElementById('learningReadBtn').onclick = () => {
 // ratings don't touch srsMap at all), so Start flashcards and Review due words both pin to it
 // explicitly rather than depending on whatever flashcardMode was last left at
 document.getElementById('learningStartBtn').onclick = () => { screenBeforeFlashcards = 'learningHome'; flashcardMode = 'char'; startFlashcards(); };
-document.getElementById('learningQuizBtn').onclick = () => startPracticeRound(learningPool());
+document.getElementById('learningListenBtn').onclick = () => startPracticeRound(learningPool(), 'listening');
+document.getElementById('learningQuizBtn').onclick = () => startPracticeRound(learningPool(), 'reading');
 document.getElementById('learningReviewDueBtn').onclick = () => { screenBeforeFlashcards = 'learningHome'; flashcardMode = 'char'; startFlashcards(studiedPoolForList(learningList).filter(isDue)); };
 document.getElementById('learningWritingBtn').onclick = () => { screenBeforeFlashcards = 'learningHome'; flashcardMode = 'writing'; startFlashcards(); };
 
@@ -1939,8 +1947,9 @@ function renderProgressSortRow(containerId, onChange){
 // starts a fresh round scoped to exactly these words, regardless of which lists are currently
 // selected on Home — broadens activeTags to cover whatever lists these words actually belong to
 // so they don't get filtered back out, then pins roundKeys directly to them
-function startPracticeRound(words){
+function startPracticeRound(words, mode = 'reading'){
   if (words.length === 0) return;
+  quizMode = mode === 'listening' ? 'listening' : 'reading';
   activeTags = new Set(words.flatMap(w => w.tags));
   activeTopics = new Set();
   roundKeys = words.map(w => statKey(w.c, w.m));
@@ -2464,8 +2473,23 @@ function wordComponents(word){
   });
   return pieces;
 }
-function pickDistractors(pool, word, n){
-  return selectDistractors(pool, word, n, { lookAlikeChoices: prefs.state.lookAlikeChoices, getWordComponents: wordComponents });
+function pickDistractors(pool, word, n, extra = {}){
+  return selectDistractors(pool, word, n, {
+    lookAlikeChoices: prefs.state.lookAlikeChoices,
+    getWordComponents: wordComponents,
+    avoidHomophones: !!extra.avoidHomophones,
+  });
+}
+
+function playListeningAudio(text, rate = 0.9){
+  const btn = document.getElementById('quizListenPlayBtn');
+  if (btn) btn.classList.add('is-playing');
+  speak(text, {
+    rate,
+    onStart: () => { if (btn) btn.classList.add('is-playing'); },
+    onEnd: () => { if (btn) btn.classList.remove('is-playing'); },
+    onError: () => { if (btn) btn.classList.remove('is-playing'); },
+  });
 }
 
 function syncQuizComboUI(){
@@ -2528,14 +2552,35 @@ function newQuestion(){
   const word = weightedPick(candidates, lastWord);
   currentQuizWord = word;
   lastWord = statKey(word.c, word.m);
-  document.getElementById('qMain').textContent = word.c;
+
+  const isListening = quizMode === 'listening';
+  const listenBar = document.getElementById('quizListenBar');
+  const listenPrompt = document.getElementById('quizListenPrompt');
+  const listenPlayBtn = document.getElementById('quizListenPlayBtn');
+  const listenSlowBtn = document.getElementById('quizListenSlowBtn');
+  const qMain = document.getElementById('qMain');
+  qMain.textContent = word.c;
+  qMain.classList.toggle('hidden', isListening);
+  listenBar.classList.toggle('hidden', !isListening);
+  listenPrompt.classList.toggle('hidden', !isListening);
+  questionBox.classList.toggle('is-listening', isListening);
+  listenPlayBtn.classList.remove('is-playing');
+  if (isListening) {
+    listenPlayBtn.onclick = (e) => { e.stopPropagation(); playListeningAudio(word.c, 0.9); };
+    listenSlowBtn.onclick = (e) => { e.stopPropagation(); playListeningAudio(word.c, 0.65); };
+    playListeningAudio(word.c, 0.9);
+  } else {
+    listenPlayBtn.onclick = null;
+    listenSlowBtn.onclick = null;
+  }
 
   document.getElementById('qTags').innerHTML = word.tags.map(badgeHTML).join('');
 
   // hard mode: a genuinely polyphonic character (see clusterSenses) requires selecting every
   // one of its senses, not just `word` — degrades to [word] (today's single-answer behavior)
-  // whenever hard mode is off or the character only has one sense in this pool
-  const requiredWords = requiredSensesFor(word, pool);
+  // whenever hard mode is off, in Listening mode (single spoken pronunciation), or when the
+  // character only has one sense in this pool
+  const requiredWords = isListening ? [word] : requiredSensesFor(word, pool);
   currentQuizRequiredWords = requiredWords;
   const isMultiSense = requiredWords.length > 1;
   const selected = new Set(); // statKeys of currently-tapped cells, multi-sense mode only
@@ -2561,7 +2606,9 @@ function newQuestion(){
   quizNoteDisplay.classList.add('hidden');
   quizNoteEditor.classList.add('hidden');
   const wordNoteKey = statKey(word.c, word.m);
-  const hasHint = requiredWords.some(w => w.topic || w.pos) || !!notesMap[wordNoteKey] || knownPartsForWord(word.c, getKnownComponentSet()).length > 0;
+  const hasHint = requiredWords.some(w => w.topic || w.pos)
+    || !!notesMap[wordNoteKey]
+    || (!isListening && knownPartsForWord(word.c, getKnownComponentSet()).length > 0);
   hintBtn.classList.toggle('hidden', !hasHint);
   hintBtn.onclick = (e) => {
     e.stopPropagation();
@@ -2573,7 +2620,7 @@ function newQuestion(){
       hintText.textContent = hintParts;
       hintText.classList.remove('hidden');
     }
-    renderKnownPartsStrip('quizKnownParts', word.c);
+    if (!isListening) renderKnownPartsStrip('quizKnownParts', word.c);
     if (notesMap[wordNoteKey]) {
       quizNoteDisplay.textContent = `📝 ${notesMap[wordNoteKey]}`;
       quizNoteDisplay.classList.remove('hidden');
@@ -2594,7 +2641,7 @@ function newQuestion(){
     const distractors = pickDistractors(distractorPool, word, Math.max(0, numChoices - requiredWords.length));
     choiceWords = [...requiredWords, ...distractors].sort(() => Math.random() - 0.5);
   } else {
-    const distractors = pickDistractors(distractorSource, word, numChoices - 1);
+    const distractors = pickDistractors(distractorSource, word, numChoices - 1, { avoidHomophones: isListening });
     choiceWords = [...distractors, word].sort(() => Math.random() - 0.5);
   }
 
@@ -2644,6 +2691,9 @@ function newQuestion(){
     syncQuizComboUI();
     recordActivity();
     opts.classList.add('hidden');
+    listenPrompt.classList.add('hidden');
+    listenPlayBtn.classList.remove('is-playing');
+    qMain.classList.remove('hidden');
     dontKnowWrap.classList.add('hidden');
     hintBtn.classList.add('hidden');
     hintText.classList.add('hidden');
@@ -2690,6 +2740,10 @@ function newQuestion(){
     questionBox.onclick = advance;
     const revealActions = document.getElementById('quizRevealActions');
     const detailBtn = document.getElementById('quizWordDetailBtn');
+    const revealedSpeakBtn = document.getElementById('quizRevealedSpeakBtn');
+    if (revealedSpeakBtn) {
+      revealedSpeakBtn.onclick = (e) => { e.stopPropagation(); speak(word.c); };
+    }
     const noteBtn = document.getElementById('quizNoteBtn');
     const noteIn = document.getElementById('quizNoteInput');
     const noteSaveBtn = document.getElementById('quizNoteSaveBtn');
@@ -2752,34 +2806,61 @@ function newQuestion(){
   }
 
   currentQuizChoiceWords = choiceWords;
-  choiceWords.forEach((cw, idx) => {
-    const cell = document.createElement('div');
-    cell.className = 'option-main';
-    cell.setAttribute('role', 'button');
-    cell.setAttribute('tabindex', '0');
-    cell.innerHTML = `
-      <span class="option-key" aria-hidden="true">${idx + 1}</span>
-      <span class="option-top">
-        <span class="option-pinyin">${escapeHTML(spacedPinyin(cw.p))}</span>
-        <button class="speak-btn" type="button" aria-label="play audio">🔊</button>
-      </span>
-      <span class="option-meaning">${escapeHTML(displayMeaning(cw))}</span>
-    `;
-    cell.querySelector('.speak-btn').onclick = (e) => { e.stopPropagation(); speak(cw.c); };
-    if (isMultiSense) {
-      const cwKey = statKey(cw.c, cw.m);
-      cell.onclick = () => {
-        if (answered) return;
-        if (selected.has(cwKey)) { selected.delete(cwKey); cell.classList.remove('selected'); }
-        else { selected.add(cwKey); cell.classList.add('selected'); }
-        submitBtn.disabled = selected.size === 0;
-      };
-    } else {
-      cell.onclick = () => finishQuestion(cw === word ? 'correct' : 'wrong');
-    }
-    cell.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && cell.onclick) { e.preventDefault(); cell.onclick(); } };
-    opts.appendChild(cell);
-  });
+  function renderActiveQuizChoices(){
+    opts.innerHTML = '';
+    const listenStyle = prefs.state.listeningChoiceStyle;
+    choiceWords.forEach((cw, idx) => {
+      const cell = document.createElement('div');
+      cell.className = isListening ? `option-main is-listen-choice is-listen-${listenStyle}` : 'option-main';
+      cell.setAttribute('role', 'button');
+      cell.setAttribute('tabindex', '0');
+      if (isListening) {
+        if (listenStyle === 'hanzi') {
+          cell.innerHTML = `
+            <span class="option-key" aria-hidden="true">${idx + 1}</span>
+            <span class="option-hanzi">${escapeHTML(cw.c)}</span>
+          `;
+        } else if (listenStyle === 'meaning') {
+          cell.innerHTML = `
+            <span class="option-key" aria-hidden="true">${idx + 1}</span>
+            <span class="option-meaning">${escapeHTML(displayMeaning(cw))}</span>
+          `;
+        } else {
+          cell.innerHTML = `
+            <span class="option-key" aria-hidden="true">${idx + 1}</span>
+            <span class="option-hanzi">${escapeHTML(cw.c)}</span>
+            <span class="option-meaning">${escapeHTML(displayMeaning(cw))}</span>
+          `;
+        }
+      } else {
+        cell.innerHTML = `
+          <span class="option-key" aria-hidden="true">${idx + 1}</span>
+          <span class="option-top">
+            <span class="option-pinyin">${escapeHTML(spacedPinyin(cw.p))}</span>
+            <button class="speak-btn" type="button" aria-label="play audio">🔊</button>
+          </span>
+          <span class="option-meaning">${escapeHTML(displayMeaning(cw))}</span>
+        `;
+        cell.querySelector('.speak-btn').onclick = (e) => { e.stopPropagation(); speak(cw.c); };
+      }
+      if (isMultiSense) {
+        const cwKey = statKey(cw.c, cw.m);
+        if (selected.has(cwKey)) cell.classList.add('selected');
+        cell.onclick = () => {
+          if (answered) return;
+          if (selected.has(cwKey)) { selected.delete(cwKey); cell.classList.remove('selected'); }
+          else { selected.add(cwKey); cell.classList.add('selected'); }
+          submitBtn.disabled = selected.size === 0;
+        };
+      } else {
+        cell.onclick = () => finishQuestion(cw === word ? 'correct' : 'wrong');
+      }
+      cell.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && cell.onclick) { e.preventDefault(); cell.onclick(); } };
+      opts.appendChild(cell);
+    });
+  }
+  opts._rerenderChoices = renderActiveQuizChoices;
+  renderActiveQuizChoices();
 
   submitBtn.onclick = () => finishQuestion(scoreMultiSelect());
   dontKnowBtn.onclick = () => finishQuestion('dontknow');
@@ -2838,6 +2919,7 @@ document.getElementById('newRoundBtn').onclick = () => {
 document.getElementById('startBtn').onclick = () => {
   // Start always begins a genuinely new round — Resume is the explicit way to continue
   // whatever round was already in progress instead
+  quizMode = 'reading';
   clearRoundState();
   quizCombo = 0; quizBestCombo = 0;
   saveSession();
@@ -2863,6 +2945,22 @@ function pickHomeLauncherPool(maxCount = 10){
   }
   return pickRandom(pool, Math.min(maxCount, pool.length), null);
 }
+document.getElementById('homeQuickListenBtn').onclick = () => {
+  if (filteredPool().length < 6) {
+    activeTags = new Set(['HSK1']);
+    activeTopics = new Set();
+    renderTagOptions();
+    renderTopicFilter();
+    renderRoundSizeOptions();
+    updateHomePoolCount();
+  }
+  quizMode = 'listening';
+  clearRoundState();
+  quizCombo = 0;
+  quizBestCombo = 0;
+  saveSession();
+  showScreen('quiz');
+};
 document.getElementById('homeQuickFlashcardsBtn').onclick = () => {
   screenBeforeFlashcards = 'home';
   flashcardMode = 'char';
@@ -2883,6 +2981,7 @@ document.querySelectorAll('[data-quick-quiz]').forEach((btn) => {
       renderTagOptions();
       renderTopicFilter();
     }
+    quizMode = 'reading';
     roundSize = size;
     clearRoundState();
     quizCombo = 0;
@@ -2921,7 +3020,12 @@ function showScreen(name, options = {}){
   }
   SCREENS.forEach(s => document.getElementById(s + 'Screen').classList.toggle('hidden', s !== name));
   const nextScreenEl = document.getElementById(name + 'Screen');
-  if (name !== screen) replayAnim(nextScreenEl, 'anim-page-enter', 250);
+  if (name !== screen) {
+    replayAnim(nextScreenEl, 'anim-page-enter', 250);
+    const shellEl = document.getElementById('appShell');
+    if (shellEl) shellEl.scrollTop = 0;
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+  }
   screen = name;
   const isHub = HUB_SCREENS.has(name);
   const appShell = document.getElementById('appShell');
@@ -3187,6 +3291,9 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault();
         submitBtn.click();
       }
+    } else if (e.key.toLowerCase() === 'r' && quizMode === 'listening' && currentQuizWord) {
+      e.preventDefault();
+      playListeningAudio(currentQuizWord.c, 0.9);
     } else if (e.key.toLowerCase() === 'h') {
       const hintBtn = document.getElementById('hintBtn');
       if (!hintBtn.classList.contains('hidden')) {
@@ -3317,14 +3424,29 @@ function refreshActiveScreenForLanguage(){
   else if (screen === 'results') renderResults();
   else if (screen === 'componentFamily') renderComponentFamily();
   else if (screen === 'quiz') {
-    document.querySelectorAll('#options .option-meaning').forEach((el, idx) => {
-      if (currentQuizChoiceWords[idx]) el.textContent = displayMeaning(currentQuizChoiceWords[idx]);
-    });
+    const opts = document.getElementById('options');
+    if (opts && typeof opts._rerenderChoices === 'function' && !opts.classList.contains('hidden')) {
+      opts._rerenderChoices();
+    } else {
+      document.querySelectorAll('#options .option-meaning').forEach((el, idx) => {
+        if (currentQuizChoiceWords[idx]) el.textContent = displayMeaning(currentQuizChoiceWords[idx]);
+      });
+    }
     document.querySelectorAll('#feedback .feedback-meaning').forEach((el, idx) => {
       if (currentQuizRequiredWords[idx]) el.textContent = displayMeaning(currentQuizRequiredWords[idx]);
     });
   }
 }
+document.querySelectorAll('#listenStyleRow [data-listen-style]').forEach((btn) => {
+  btn.onclick = () => {
+    prefs.setListeningChoiceStyle(btn.dataset.listenStyle);
+    notifyCloudMutation();
+    const opts = document.getElementById('options');
+    if (screen === 'quiz' && opts && typeof opts._rerenderChoices === 'function' && !opts.classList.contains('hidden')) {
+      opts._rerenderChoices();
+    }
+  };
+});
 document.querySelectorAll('#meaningLangRow .mode-switch-btn').forEach((btn) => {
   btn.onclick = () => {
     prefs.setMeaningLang(btn.dataset.meaningLang);

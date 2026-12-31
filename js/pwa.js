@@ -211,6 +211,12 @@ export function setupPwaController(options = {}){
     syncInstallButtons();
   });
 
+  function syncStandaloneClass(){
+    try {
+      document.documentElement.classList.toggle('is-standalone', isStandalonePwa());
+    } catch (e) {}
+  }
+
   function syncOnlineStatus(){
     if (!offlineBanner) return;
     const online = typeof navigator === 'undefined' || navigator.onLine !== false;
@@ -218,9 +224,17 @@ export function setupPwaController(options = {}){
   }
   window.addEventListener('online', syncOnlineStatus);
   window.addEventListener('offline', syncOnlineStatus);
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    try {
+      const dm = window.matchMedia('(display-mode: standalone)');
+      if (dm && typeof dm.addEventListener === 'function') dm.addEventListener('change', syncStandaloneClass);
+      else if (dm && typeof dm.addListener === 'function') dm.addListener(syncStandaloneClass);
+    } catch (e) {}
+  }
 
+  syncStandaloneClass();
   syncInstallButtons();
   syncOnlineStatus();
 
-  return { syncInstallButtons, syncOnlineStatus, closeGuideModal };
+  return { syncInstallButtons, syncOnlineStatus, syncStandaloneClass, closeGuideModal };
 }

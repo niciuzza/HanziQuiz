@@ -66,6 +66,21 @@ describe('quiz logic', () => {
     assert.equal(picked[0].c, '马');
   });
 
+  it('pickDistractors excludes exact homophones when avoidHomophones is enabled (Listening Quiz)', () => {
+    const target = { c: '在', p: 'zài', m: 'at / in' };
+    const homophone = { c: '再', p: 'zài', m: 'again' };
+    const diffTone = { c: '仔', p: 'zǎi', m: 'young animal' };
+    const other1 = { c: '来', p: 'lái', m: 'come' };
+    const other2 = { c: '去', p: 'qù', m: 'go' };
+    const picked = pickDistractors([target, homophone, diffTone, other1, other2], target, 3, {
+      avoidHomophones: true,
+      rand: () => 0,
+    });
+    assert.equal(picked.length, 3);
+    assert.equal(picked.some((w) => w.c === '再'), false);
+    assert.equal(picked.some((w) => w.c === '仔'), true);
+  });
+
   it('weightedPick returns a valid word and handles single-element pools', () => {
     const only = { c: '好', m: 'good', correct: 0, wrong: 0, dontknow: 0 };
     assert.equal(weightedPick([only], null, () => 0.5), only);

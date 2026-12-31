@@ -10,6 +10,7 @@ export const PREF_KEYS = {
   lookAlikeChoices: 'hsk-vocab-lookalike-choices',
   hanziFont: 'hsk-vocab-hanzi-font',
   meaningLang: 'hsk-vocab-meaning-lang',
+  listeningChoiceStyle: 'hsk-vocab-listen-style',
   writingInputMode: 'hsk-vocab-writing-input',
   wordListView: 'hsk-vocab-word-list-view',
 };
@@ -39,6 +40,10 @@ export function normalizeHanziFont(value){
 
 export function normalizeMeaningLang(value){
   return (value === 'th' || value === 'both') ? value : 'en';
+}
+
+export function normalizeListeningStyle(value){
+  return (value === 'hanzi' || value === 'meaning') ? value : 'both';
 }
 
 export function readStorage(key, fallback = null){
@@ -87,6 +92,7 @@ export function createPrefsController(){
     lookAlikeChoices: false,
     hanziFont: 'serif',
     meaningLang: 'en',
+    listeningChoiceStyle: 'both',
     writingInputMode: 'draw',
     wordListView: 'list',
   };
@@ -131,6 +137,11 @@ export function createPrefsController(){
       btn.classList.toggle('active', btn.dataset.meaningLang === state.meaningLang);
     });
   }
+  function applyListeningStyle(){
+    document.querySelectorAll('#listenStyleRow [data-listen-style]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.listenStyle === state.listeningChoiceStyle);
+    });
+  }
 
   return {
     state,
@@ -153,6 +164,7 @@ export function createPrefsController(){
       state.lookAlikeChoices = readBoolPref(PREF_KEYS.lookAlikeChoices, false);
       state.hanziFont = normalizeHanziFont(readStorage(PREF_KEYS.hanziFont));
       state.meaningLang = normalizeMeaningLang(readStorage(PREF_KEYS.meaningLang));
+      state.listeningChoiceStyle = normalizeListeningStyle(readStorage(PREF_KEYS.listeningChoiceStyle));
       state.writingInputMode = readStorage(PREF_KEYS.writingInputMode) === 'type' ? 'type' : 'draw';
       state.wordListView = readStorage(PREF_KEYS.wordListView) === 'grid' ? 'grid' : 'list';
 
@@ -165,6 +177,7 @@ export function createPrefsController(){
       syncToggleEl('lookAlikeToggle', state.lookAlikeChoices);
       applyHanziFont();
       applyMeaningLang();
+      applyListeningStyle();
     },
     setThemeMode(mode){
       state.themeMode = normalizeThemeMode(mode);
@@ -197,6 +210,11 @@ export function createPrefsController(){
       state.meaningLang = normalizeMeaningLang(lang);
       writeStorage(PREF_KEYS.meaningLang, state.meaningLang);
       applyMeaningLang();
+    },
+    setListeningChoiceStyle(style){
+      state.listeningChoiceStyle = normalizeListeningStyle(style);
+      writeStorage(PREF_KEYS.listeningChoiceStyle, state.listeningChoiceStyle);
+      applyListeningStyle();
     },
     setDailyGoal(goal){
       state.dailyGoal = normalizeDailyGoal(goal);
@@ -242,6 +260,7 @@ export function createPrefsController(){
         lookAlikeChoices: state.lookAlikeChoices,
         hanziFont: state.hanziFont,
         meaningLang: state.meaningLang,
+        listeningChoiceStyle: state.listeningChoiceStyle,
         writingInputMode: state.writingInputMode,
         wordListView: state.wordListView,
       };
@@ -259,6 +278,9 @@ export function createPrefsController(){
       if (typeof s.lookAlikeChoices === 'boolean') this.setBoolPref('lookAlikeChoices', 'lookAlikeToggle', s.lookAlikeChoices);
       if (s.hanziFont === 'serif' || s.hanziFont === 'sans' || s.hanziFont === 'hand') this.setHanziFont(s.hanziFont);
       if (s.meaningLang === 'en' || s.meaningLang === 'th' || s.meaningLang === 'both') this.setMeaningLang(s.meaningLang);
+      if (s.listeningChoiceStyle === 'both' || s.listeningChoiceStyle === 'hanzi' || s.listeningChoiceStyle === 'meaning') {
+        this.setListeningChoiceStyle(s.listeningChoiceStyle);
+      }
       if (s.writingInputMode === 'draw' || s.writingInputMode === 'type') this.setWritingInputMode(s.writingInputMode);
       if (s.wordListView === 'list' || s.wordListView === 'grid') this.setWordListView(s.wordListView);
     },

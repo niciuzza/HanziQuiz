@@ -196,6 +196,8 @@ export function createReaderController(deps){
     showTranslation = false;
     render();
     replayAnim(document.getElementById('readerArticleView'), 'anim-page-enter', 250);
+    const shell = document.getElementById('appShell');
+    if (shell) shell.scrollTop = 0;
     window.scrollTo(0, 0);
   }
 

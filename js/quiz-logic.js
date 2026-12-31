@@ -65,12 +65,21 @@ export function sharedComponentsFrom(mine, other, getWordComponents){
   return sizes;
 }
 
+export function normPinyinKey(p){
+  return String(p || '').toLowerCase().replace(/[\s']+/g, '');
+}
+
 // Picks distractors by similarity tiers, tightest first:
 // distinctive shared component > any shared component (both opt-in via lookAlikeChoices)
 // > same topic + syllable count > same syllable count > same topic + pos > same topic or pos > any.
 export function pickDistractors(pool, word, n, options = {}){
-  const { lookAlikeChoices = false, getWordComponents = null, rand = Math.random } = options;
-  const others = pool.filter(w => w !== word);
+  const { lookAlikeChoices = false, getWordComponents = null, avoidHomophones = false, rand = Math.random } = options;
+  const targetPinyin = normPinyinKey(word.p);
+  const baseOthers = pool.filter(w => w !== word);
+  const nonHomophones = avoidHomophones
+    ? baseOthers.filter(w => normPinyinKey(w.p) !== targetPinyin)
+    : baseOthers;
+  const others = nonHomophones.length >= n ? nonHomophones : baseOthers;
   const wordSyllables = word.p ? syllableCount(word.p) : null;
   const sameSyllables = w => wordSyllables !== null && w.p && syllableCount(w.p) === wordSyllables;
   const distinctiveLookAlikes = [];
@@ -95,12 +104,27 @@ export function pickDistractors(pool, word, n, options = {}){
   ];
   const picked = [];
   const usedKeys = new Set();
+  const usedPinyins = new Set(avoidHomophones ? [targetPinyin] : []);
   for (const tier of tiers) {
     if (picked.length >= n) break;
-    const candidates = tier.filter(w => !usedKeys.has(statKey(w.c, w.m)));
-    const chosen = pickRandom(candidates, n - picked.length, null, rand);
-    chosen.forEach(w => usedKeys.add(statKey(w.c, w.m)));
-    picked.push(...chosen);
+    const candidates = tier.filter(w => {
+      if (usedKeys.has(statKey(w.c, w.m))) return false;
+      if (avoidHomophones && usedPinyins.has(normPinyinKey(w.p))) return false;
+      return true;
+    });
+    const shuffled = pickRandom(candidates, candidates.length, null, rand);
+    for (const w of shuffled) {
+      if (picked.length >= n) break;
+      const pk = normPinyinKey(w.p);
+      if (avoidHomophones && usedPinyins.has(pk)) continue;
+      usedKeys.add(statKey(w.c, w.m));
+      if (avoidHomophones) usedPinyins.add(pk);
+      picked.push(w);
+    }
+  }
+  if (avoidHomophones && picked.length < n) {
+    const rest = baseOthers.filter(w => !usedKeys.has(statKey(w.c, w.m)));
+    picked.push(...pickRandom(rest, n - picked.length, null, rand));
   }
   return picked;
 }

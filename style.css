@@ -320,6 +320,9 @@
 }
 
 *{ box-sizing:border-box; }
+html{
+  background:var(--bg);
+}
 body{
   margin:0;
   font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
@@ -2385,7 +2388,7 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
 
 .mode-launcher-grid{
   display:grid;
-  grid-template-columns:repeat(3, minmax(0, 1fr));
+  grid-template-columns:repeat(2, minmax(0, 1fr));
   gap:10px;
   margin:14px 0 18px;
 }
@@ -3640,12 +3643,13 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
 }
 
 @media (max-width:760px){
-  .mode-launcher-grid{ grid-template-columns:1fr; }
+  .mode-launcher-grid{ grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .chapter-roadmap-grid{ grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .reader-article-grid{ grid-template-columns:1fr; }
   .goal-mini-metrics{ width:100%; margin-left:0; padding-left:0; justify-content:flex-start; }
 }
 @media (max-width:480px){
+  .mode-launcher-grid{ grid-template-columns:1fr; }
   .chapter-roadmap-grid{ grid-template-columns:1fr; }
   .chapters-sticky-actions{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); width:100%; }
   .chapters-sticky-actions .primary-btn,
@@ -4239,7 +4243,8 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
 }
 .mobile-brand-btn{
   position:relative;
-  height:100%;
+  min-height:54px;
+  align-self:stretch;
   display:inline-flex;
   align-items:center;
   gap:8px;
@@ -4281,18 +4286,77 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
   left:0;
   right:0;
   bottom:0;
-  transform:none;
+  transform:translate3d(0, 0, 0);
+  -webkit-transform:translate3d(0, 0, 0);
   width:100%;
   max-width:none;
-  height:64px;
+  height:auto;
+  min-height:calc(58px + env(safe-area-inset-bottom, 0px));
   border-radius:0;
   border:none;
   border-top:1px solid var(--border);
-  padding:4px 6px env(safe-area-inset-bottom, 4px);
+  padding:6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
   background:color-mix(in srgb, var(--surface-2) 95%, transparent);
   backdrop-filter:blur(12px);
   -webkit-backdrop-filter:blur(12px);
   box-shadow:none;
+}
+/* Native App-Shell Flex Viewport for iOS/Android Standalone Home Screen PWA (< 960px):
+   locks outer viewport and puts #bottomNav as a real flex footer so iOS WebKit never
+   detaches, floats, or shifts the bottom tab bar on scroll or keyboard dismissal. */
+@media (max-width:959px){
+  html.is-standalone{
+    height:100%;
+    overflow:hidden;
+  }
+  html.is-standalone body{
+    position:fixed;
+    inset:0;
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    display:flex;
+    flex-direction:column;
+  }
+  html.is-standalone .app-shell{
+    flex:1 1 auto;
+    min-height:0;
+    overflow-y:auto;
+    overflow-x:hidden;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior-y:contain;
+  }
+  html.is-standalone .mobile-top-bar{
+    height:auto;
+    min-height:calc(54px + env(safe-area-inset-top, 0px));
+    padding-top:env(safe-area-inset-top, 0px);
+  }
+  html.is-standalone .app{
+    padding-bottom:24px;
+  }
+  html.is-standalone .app-shell.nav-hidden .app{
+    padding-bottom:calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  html.is-standalone .app-shell.nav-hidden .thumb-action-dock{
+    bottom:calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  html.is-standalone .chapters-sticky-bar{
+    bottom:12px;
+  }
+  html.is-standalone .bottom-nav{
+    position:relative;
+    left:auto;
+    right:auto;
+    bottom:auto;
+    transform:none;
+    -webkit-transform:none;
+    flex:0 0 auto;
+    width:100%;
+    background:var(--surface-2);
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+    z-index:40;
+  }
 }
 .bottom-nav-btn{
   border-radius:12px;
@@ -4676,7 +4740,7 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
 
 /* Chapters Sticky Bar sits right above docked mobile nav */
 .chapters-sticky-bar{
-  bottom:74px;
+  bottom:calc(74px + env(safe-area-inset-bottom, 0px));
   border-width:1px;
   box-shadow:0 8px 24px rgba(24,18,16,.12);
 }
@@ -4690,7 +4754,7 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
   .play-hero-fox{ width:68px; height:68px; }
 }
 @media (max-width:480px){
-  .app{ padding:16px 14px 86px; }
+  .app{ padding:16px 14px calc(92px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* Reader Level Filter Chips */
@@ -4982,6 +5046,137 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
 }
 .question-box.correct .q-main{
   transform:scale(1.05);
+}
+
+/* =====================================================================
+   Listening Quiz Mode UI
+   ===================================================================== */
+.mode-launcher-badge.tile-sky{
+  background:var(--sky-soft);
+  color:var(--sky-soft-text);
+}
+.quiz-listen-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-bottom:10px;
+}
+.quiz-listen-label{
+  font-size:12.5px;
+  font-weight:700;
+  color:var(--accent-text);
+  background:var(--accent-bg);
+  padding:4px 10px;
+  border-radius:999px;
+}
+.listen-style-switch{
+  padding:3px;
+}
+.listen-style-switch .mode-switch-btn{
+  padding:5px 10px;
+  font-size:12px;
+  white-space:nowrap;
+}
+.quiz-listen-prompt{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:12px;
+  padding:22px 8px 10px;
+}
+.listen-play-btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  min-width:190px;
+  min-height:60px;
+  padding:14px 26px;
+  border-radius:999px;
+  border:2px solid var(--accent-solid);
+  background:var(--accent-bg);
+  color:var(--accent-text);
+  font-family:'Outfit','Plus Jakarta Sans',sans-serif;
+  font-size:17px;
+  font-weight:700;
+  cursor:pointer;
+  box-shadow:0 8px 22px rgba(200,85,50,.14);
+  transition:transform 140ms cubic-bezier(.16, 1, .3, 1), background-color 150ms ease, box-shadow 180ms ease;
+}
+.listen-play-btn:hover{
+  transform:translateY(-1px) scale(1.02);
+}
+.listen-play-btn:active{
+  transform:scale(.96);
+}
+.listen-play-btn.is-playing{
+  background:var(--accent-solid);
+  color:#FFFFFF;
+  box-shadow:0 0 0 6px var(--accent-bg);
+}
+.listen-play-icon{
+  font-size:22px;
+  line-height:1;
+}
+.listen-prompt-controls{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+}
+.listen-slow-btn{
+  padding:5px 12px;
+  border-radius:999px;
+  border:1px solid var(--border-strong);
+  background:var(--surface-1);
+  color:var(--text-secondary);
+  font-size:12.5px;
+  font-weight:700;
+  cursor:pointer;
+}
+.listen-slow-btn:hover{
+  border-color:var(--accent-solid);
+  color:var(--accent-text);
+}
+.listen-key-tip{
+  font-size:11.5px;
+  color:var(--text-muted);
+}
+@media (max-width:760px){
+  .listen-key-tip{ display:none; }
+}
+.option-main.is-listen-choice{
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  min-height:84px;
+  gap:4px;
+}
+.option-hanzi{
+  font-size:28px;
+  font-weight:700;
+  line-height:1.2;
+  color:var(--text-primary);
+}
+body.hanzi-font-serif .option-hanzi{ font-family:'Noto Serif SC',serif; }
+body.hanzi-font-sans .option-hanzi{ font-family:'Noto Sans SC',sans-serif; }
+body.hanzi-font-hand .option-hanzi{ font-family:'Ma Shan Zheng',cursive; font-weight:400; }
+.option-main.is-listen-hanzi .option-hanzi{
+  font-size:34px;
+}
+.option-main.is-listen-both .option-meaning{
+  font-size:12.5px;
+  color:var(--text-secondary);
+  line-height:1.3;
+}
+.option-main.is-listen-meaning .option-meaning{
+  font-size:15px;
+  font-weight:600;
+  color:var(--text-primary);
+  line-height:1.35;
 }
 
 @media (prefers-reduced-motion: reduce){

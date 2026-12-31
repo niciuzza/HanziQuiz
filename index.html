@@ -4,14 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HanZiFox — HSK1 / HSK2 / HSK3 / HSK4 / HSK5 / HSK6 / ES1 / ES2</title>
-<link rel="manifest" href="manifest.json?v=172">
+<link rel="manifest" href="manifest.json?v=173">
 <meta name="theme-color" content="#FAF6F0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="HanZiFox">
-<link rel="icon" href="icons/favicon-32.png?v=172" sizes="64x64" type="image/png">
-<link rel="icon" href="icons/icon-192.png?v=172" sizes="192x192" type="image/png">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=172">
+<link rel="icon" href="icons/favicon-32.png?v=173" sizes="64x64" type="image/png">
+<link rel="icon" href="icons/icon-192.png?v=173" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=173">
 <script>
   try {
     var t = localStorage.getItem('hsk-vocab-theme');
@@ -20,12 +20,15 @@
       : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     var p = localStorage.getItem('hsk-vocab-palette');
     if (p === 'indigo' || p === 'sage') document.documentElement.dataset.palette = p;
+    if ((matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true) {
+      document.documentElement.classList.add('is-standalone');
+    }
   } catch (e) {}
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@500;700&family=Noto+Serif+SC:wght@500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=172">
+<link rel="stylesheet" href="style.css?v=173">
 </head>
 <body>
   <!-- Shared icon symbols -->
@@ -173,8 +176,16 @@
                 <button id="resumeBtn" class="outline-btn hidden" style="margin-top:8px;">Resume round</button>
               </div>
 
-              <!-- 3 Quick Study Mode Launchers (AI Studio style) -->
+              <!-- 4 Quick Study Mode Launchers (2×2 grid) -->
               <div class="mode-launcher-grid">
+                <button type="button" class="mode-launcher-card" id="homeQuickListenBtn">
+                  <div class="mode-launcher-top">
+                    <span class="mode-launcher-badge tile-sky">🎧</span>
+                    <img class="mode-launcher-fox" src="icons/fox/fox-tab-quiz.png" alt="" aria-hidden="true">
+                  </div>
+                  <span class="mode-launcher-title">Listening Quiz</span>
+                  <span class="mode-launcher-sub">Hear native tones and pick the matching word or meaning.</span>
+                </button>
                 <button type="button" class="mode-launcher-card" id="homeQuickFlashcardsBtn">
                   <div class="mode-launcher-top">
                     <span class="mode-launcher-badge tile-peach">🗂️</span>
@@ -258,6 +269,7 @@
               <button id="learningReadBtn" class="primary-btn pastel-peach-btn" disabled>📖 Read</button>
               <button id="learningStartBtn" class="outline-btn" disabled>🗂️ Flashcards</button>
               <button id="learningWritingBtn" class="primary-btn pastel-mint-btn" disabled>✍️ Write</button>
+              <button id="learningListenBtn" class="outline-btn" disabled>🎧 Listen</button>
               <button id="learningQuizBtn" class="outline-btn" disabled>▶ Quiz</button>
               <button id="learningReviewDueBtn" class="outline-btn hidden" disabled>⏰ Due</button>
             </div>
@@ -561,6 +573,16 @@
             <div class="progress-track"><div class="progress-fill" id="quizProgressFill"></div></div>
           </div>
 
+          <!-- Listening Quiz inline choice-style switcher (Option D) -->
+          <div class="quiz-listen-bar hidden" id="quizListenBar">
+            <span class="quiz-listen-label">🎧 Listening</span>
+            <div class="mode-switch listen-style-switch" id="listenStyleRow" role="group" aria-label="Listening choice display">
+              <button type="button" class="mode-switch-btn active" data-listen-style="both">汉 + แปล</button>
+              <button type="button" class="mode-switch-btn" data-listen-style="hanzi">汉字 only</button>
+              <button type="button" class="mode-switch-btn" data-listen-style="meaning">Meaning</button>
+            </div>
+          </div>
+
           <div class="question-box" id="questionBox">
             <div class="q-tags" id="qTags"></div>
             <div class="card-actions-top">
@@ -573,6 +595,16 @@
                 </div>
               </div>
             </div>
+            <div class="quiz-listen-prompt hidden" id="quizListenPrompt">
+              <button type="button" class="listen-play-btn" id="quizListenPlayBtn" aria-label="Play Mandarin audio">
+                <span class="listen-play-icon" aria-hidden="true">🔊</span>
+                <span class="listen-play-text">Tap to listen</span>
+              </button>
+              <div class="listen-prompt-controls">
+                <button type="button" class="listen-slow-btn" id="quizListenSlowBtn" aria-label="Play slowly">🐢 0.65×</button>
+                <span class="listen-key-tip">Press R to replay</span>
+              </div>
+            </div>
             <div class="q-main" id="qMain">-</div>
             <p class="hint-text hidden" id="hintText"></p>
             <div class="known-parts-strip hidden" id="quizKnownParts"></div>
@@ -582,6 +614,7 @@
             <div class="quiz-reveal-actions hidden" id="quizRevealActions">
               <span class="quiz-reveal-tip" id="quizRevealTip">Tap Next or press Enter for next</span>
               <div class="quiz-reveal-btns">
+                <button type="button" class="quiz-detail-btn" id="quizRevealedSpeakBtn" aria-label="Replay audio">🔊</button>
                 <button type="button" class="quiz-detail-btn" id="quizNoteBtn">📝 Note</button>
                 <button type="button" class="quiz-detail-btn" id="quizWordDetailBtn">Word details ›</button>
               </div>
@@ -1231,9 +1264,9 @@
   <!-- ============ SPEECH NOTICE TOAST ============ -->
   <div class="speech-toast hidden" id="speechToast" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=172"></script>
+  <script src="data.js?v=173"></script>
   <!-- character composition data (CHARS/COMPONENTS) — separate file, LGPL v3, see NOTICE.md -->
-  <script src="chars.js?v=172"></script>
-  <script type="module" src="script.js?v=172"></script>
+  <script src="chars.js?v=173"></script>
+  <script type="module" src="script.js?v=173"></script>
 </body>
 </html>
