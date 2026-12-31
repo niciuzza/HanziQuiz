@@ -3478,7 +3478,7 @@ const readerCtrl = createReaderController({
 /* ---------- init ---------- */
 initSpeech();
 bindInteractiveFoxes();
-setupPwaController();
+setupPwaController({ getMeaningLang: () => prefs.state.meaningLang });
 prefs.loadAll();
 loadStats();
 loadSrs();

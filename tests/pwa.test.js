@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isStandalonePwa, detectInstallPlatform } from '../js/pwa.js';
+import { isStandalonePwa, detectInstallPlatform, detectDeviceTab } from '../js/pwa.js';
 
 describe('PWA install & standalone detection helpers', () => {
   it('detects standalone display-mode and iOS navigator.standalone', () => {
@@ -22,5 +22,12 @@ describe('PWA install & standalone detection helpers', () => {
       detectInstallPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'),
       'chromium'
     );
+  });
+
+  it('maps user agents to the right default guide tab (iOS, Android, Mac, Windows)', () => {
+    assert.equal(detectDeviceTab('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)'), 'ios');
+    assert.equal(detectDeviceTab('Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/124.0'), 'android');
+    assert.equal(detectDeviceTab('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) Chrome/124.0'), 'mac');
+    assert.equal(detectDeviceTab('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/124.0'), 'windows');
   });
 });
