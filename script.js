@@ -20,7 +20,9 @@ import {
   buildCharBreakdownElement, buildComponentUsageElement,
 } from './js/composition.js';
 import { createPrefsController } from './js/prefs.js';
-import { initSpeech, speak } from './js/speech.js';
+import {
+  initSpeech, speak, stopSpeech, getSpeechStatus, onSpeechIssue, onVoicesUpdated,
+} from './js/speech.js';
 import { setupPwaController } from './js/pwa.js';
 import {
   playCorrectSfx, playComboSfx, playSoftMissSfx, playFlipSfx, playCompleteSfx,
@@ -2794,12 +2796,14 @@ const SCREENS = ['home', 'learningHome', 'reader', 'flashcards', 'quiz', 'result
 const HUB_SCREENS = new Set(['home', 'learningHome', 'reader', 'wordDecks', 'myProgress']);
 function openSettingsModal(){
   screenBeforeSettings = screen;
+  refreshSpeechStatusUI();
   document.getElementById('settingsScreen').classList.remove('hidden');
 }
 function closeSettingsModal(){
   document.getElementById('settingsScreen').classList.add('hidden');
 }
 function showScreen(name, options = {}){
+  if (name !== screen) stopSpeech();
   if (name !== 'quiz') {
     clearTimeout(quizAutoAdvanceTimer);
     quizAutoAdvanceTimer = null;
@@ -3144,6 +3148,48 @@ document.querySelectorAll('#paletteRow .mode-switch-btn').forEach((btn) => {
   btn.onclick = () => prefs.setPalette(btn.dataset.palette);
 });
 document.getElementById('autoPlaySoundToggle').onclick = () => prefs.toggleBoolPref('autoPlaySound', 'autoPlaySoundToggle');
+let speechToastTimer = null;
+function showSpeechNotice(message){
+  const el = document.getElementById('speechToast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.remove('hidden');
+  clearTimeout(speechToastTimer);
+  speechToastTimer = setTimeout(() => el.classList.add('hidden'), 5000);
+}
+function formatSpeechStatusText(st){
+  if (!st.supported) return 'Speech synthesis unsupported in this browser.';
+  if (st.voiceName) return `Voice: ${st.voiceName} (${st.voiceLang})`;
+  if (st.totalVoiceCount === 0) return 'No system voices exposed in this browser view — try Chrome or Safari.';
+  return 'Using default zh-CN voice (no dedicated Mandarin voice listed).';
+}
+function refreshSpeechStatusUI(note = ''){
+  const el = document.getElementById('speechStatusLine');
+  if (!el) return;
+  const st = getSpeechStatus();
+  el.textContent = note || formatSpeechStatusText(st);
+}
+onVoicesUpdated(() => refreshSpeechStatusUI());
+onSpeechIssue((reason, st) => {
+  refreshSpeechStatusUI();
+  const hint = st.totalVoiceCount === 0
+    ? 'Mandarin audio is unavailable in this embedded preview — open the app in Chrome or Safari for voice playback.'
+    : `Mandarin audio failed (${reason}) — check browser sound or try Chrome/Safari.`;
+  showSpeechNotice(hint);
+});
+document.getElementById('testSpeechBtn').onclick = () => {
+  refreshSpeechStatusUI('Playing “你好”…');
+  speak('你好', {
+    onStart: () => refreshSpeechStatusUI(`✓ Playing (${getSpeechStatus().voiceName || 'zh-CN'})`),
+    onEnd: () => {
+      const st = getSpeechStatus();
+      if (!st.lastError) refreshSpeechStatusUI(`✓ ${formatSpeechStatusText(st)}`);
+    },
+    onError: (reason) => {
+      refreshSpeechStatusUI(`⚠ Audio blocked (${reason}) — open in Chrome or Safari`);
+    },
+  });
+};
 document.getElementById('sfxToggle').onclick = () => {
   prefs.toggleBoolPref('sfxEnabled', 'sfxToggle');
   if (prefs.state.sfxEnabled) playCorrectSfx(true);

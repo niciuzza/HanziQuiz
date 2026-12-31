@@ -14,7 +14,7 @@ import {
 } from './reader.js';
 import { GRADED_OFFLINE_ARTICLES, CURATED_WIKI_TOPICS } from './reader-articles.js';
 import { deriveWordStatus, getDeckUnits } from './learning.js';
-import { speak } from './speech.js';
+import { speak, stopSpeech } from './speech.js';
 
 const READER_DECK_ORDER = ['ES1', 'ES2', 'HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6'];
 
@@ -42,8 +42,10 @@ export function createReaderController(deps){
   let hideTimer = null;
 
   function stopAudio(){
-    try { if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); } catch (e) {}
+    stopSpeech();
     isSpeakingAll = false;
+    const btn = document.getElementById('readerSpeakAllBtn');
+    if (btn) btn.textContent = '🔊 Listen';
   }
 
   function closePopover(){
@@ -479,10 +481,17 @@ export function createReaderController(deps){
     const speakAllBtn = document.getElementById('readerSpeakAllBtn');
     speakAllBtn.textContent = isSpeakingAll ? '⏹ Stop' : '🔊 Listen';
     speakAllBtn.onclick = () => {
-      if (isSpeakingAll) { stopAudio(); speakAllBtn.textContent = '🔊 Listen'; return; }
+      if (isSpeakingAll) { stopAudio(); return; }
       isSpeakingAll = true;
       speakAllBtn.textContent = '⏹ Stop';
-      speak(`${activeArticle.chineseTitle}。${activeArticle.paragraphs.join('。')}`, { rate: slowAudio ? 0.78 : 0.96 });
+      speak(`${activeArticle.chineseTitle}。${activeArticle.paragraphs.join('。')}`, {
+        rate: slowAudio ? 0.78 : 0.96,
+        onEnd: () => {
+          isSpeakingAll = false;
+          const btn = document.getElementById('readerSpeakAllBtn');
+          if (btn) btn.textContent = '🔊 Listen';
+        },
+      });
     };
 
     const speedBtn = document.getElementById('readerSpeedBtn');
@@ -579,6 +588,11 @@ export function createReaderController(deps){
       speakBtn.textContent = '🔊';
       speakBtn.onclick = (e) => {
         e.stopPropagation();
+        if (isSpeakingAll) {
+          isSpeakingAll = false;
+          const allBtn = document.getElementById('readerSpeakAllBtn');
+          if (allBtn) allBtn.textContent = '🔊 Listen';
+        }
         speak(rawPara, { rate: slowAudio ? 0.78 : 0.96 });
       };
       line.appendChild(tokensWrap);
