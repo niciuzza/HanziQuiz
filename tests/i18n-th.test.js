@@ -12,8 +12,8 @@ import { TH_READER_ARTICLES } from '../js/th/reader.js';
 import { GRADED_OFFLINE_ARTICLES } from '../js/reader-articles.js';
 
 const dataSrc = fs.readFileSync(new URL('../data.js', import.meta.url), 'utf8');
-const { FULL_ES1, FULL_ES2, FULL_HSK1, FULL_HSK2, FULL_HSK3, FULL_HSK4, FULL_HSK5 } = new Function(
-  `${dataSrc}; return { FULL_ES1, FULL_ES2, FULL_HSK1, FULL_HSK2, FULL_HSK3, FULL_HSK4, FULL_HSK5 };`,
+const { FULL_ES1, FULL_ES2, FULL_HSK1, FULL_HSK2, FULL_HSK3, FULL_HSK4, FULL_HSK5, FULL_HSK6 } = new Function(
+  `${dataSrc}; return { FULL_ES1, FULL_ES2, FULL_HSK1, FULL_HSK2, FULL_HSK3, FULL_HSK4, FULL_HSK5, FULL_HSK6 };`,
 )();
 
 describe('EN / TH / TH+EN localization helpers', () => {
@@ -25,7 +25,7 @@ describe('EN / TH / TH+EN localization helpers', () => {
     assert.equal(normalizeMeaningLang(null), 'en');
   });
 
-  it('covers 100% of ES1, ES2, and HSK 1–5 vocabulary with non-empty Thai strings', () => {
+  it('covers 100% of all 8 decks (ES1, ES2, and HSK 1–6) with non-empty Thai strings', () => {
     const missing = [];
     for (const [label, list] of [
       ['ES1', FULL_ES1],
@@ -35,6 +35,7 @@ describe('EN / TH / TH+EN localization helpers', () => {
       ['HSK3', FULL_HSK3],
       ['HSK4', FULL_HSK4],
       ['HSK5', FULL_HSK5],
+      ['HSK6', FULL_HSK6],
     ]) {
       for (const [c, , m] of list) {
         const th = getThaiMeaning(c, m);
@@ -44,7 +45,7 @@ describe('EN / TH / TH+EN localization helpers', () => {
       }
     }
     assert.deepEqual(missing, [], `Missing or non-Thai entries: ${missing.slice(0, 10).join(', ')}`);
-    assert.ok(Object.keys(TH_MEANINGS).length >= 4337);
+    assert.ok(Object.keys(TH_MEANINGS).length >= 6129);
   });
 
   it('formats EN, TH, and TH+EN display meanings and falls back cleanly to EN when untranslated', () => {

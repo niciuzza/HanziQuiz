@@ -41,6 +41,7 @@ const CORE_ASSETS = [
   './js/th/hsk3.js',
   './js/th/hsk4.js',
   './js/th/hsk5.js',
+  './js/th/hsk6.js',
   './js/th/reader.js',
   './manifest.json',
   './icons/favicon-32.png',
