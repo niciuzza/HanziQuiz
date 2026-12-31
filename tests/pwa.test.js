@@ -1,0 +1,26 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { isStandalonePwa, detectInstallPlatform } from '../js/pwa.js';
+
+describe('PWA install & standalone detection helpers', () => {
+  it('detects standalone display-mode and iOS navigator.standalone', () => {
+    assert.equal(isStandalonePwa({ matchMedia: () => ({ matches: true }) }, {}), true);
+    assert.equal(isStandalonePwa({ matchMedia: () => ({ matches: false }) }, { standalone: true }), true);
+    assert.equal(isStandalonePwa({ matchMedia: () => ({ matches: false }) }, { standalone: false }), false);
+  });
+
+  it('classifies iOS, macOS Safari, and Chromium user agents', () => {
+    assert.equal(
+      detectInstallPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1'),
+      'ios'
+    );
+    assert.equal(
+      detectInstallPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15'),
+      'macos-safari'
+    );
+    assert.equal(
+      detectInstallPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'),
+      'chromium'
+    );
+  });
+});

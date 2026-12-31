@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { calcStrokeCharSize, quizWriterOptions, IS_HANZI } from '../js/writing.js';
-import { normalizePalette, normalizeHanziFont } from '../js/prefs.js';
+import { normalizePalette, normalizeHanziFont, normalizeDailyGoal, normalizeThemeMode } from '../js/prefs.js';
 
 describe('writing & preference helpers', () => {
   it('computes stroke box sizes for compact and large modes across 1..4 characters', () => {
@@ -40,5 +40,19 @@ describe('writing & preference helpers', () => {
     assert.equal(normalizeHanziFont('sans'), 'sans');
     assert.equal(normalizeHanziFont('hand'), 'hand');
     assert.equal(normalizeHanziFont('comic'), 'serif');
+
+    assert.equal(normalizeDailyGoal(10), 10);
+    assert.equal(normalizeDailyGoal('30'), 30);
+    assert.equal(normalizeDailyGoal(15), 15);
+    assert.equal(normalizeDailyGoal(999), 500);
+    assert.equal(normalizeDailyGoal(0), 20);
+    assert.equal(normalizeDailyGoal(null), 20);
+    assert.equal(normalizeDailyGoal(''), 20);
+
+    assert.equal(normalizeThemeMode('system'), 'system');
+    assert.equal(normalizeThemeMode('light'), 'light');
+    assert.equal(normalizeThemeMode('dark'), 'dark');
+    assert.equal(normalizeThemeMode(null), 'system');
+    assert.equal(normalizeThemeMode('auto'), 'system');
   });
 });

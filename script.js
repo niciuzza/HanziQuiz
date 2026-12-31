@@ -21,6 +21,10 @@ import {
 } from './js/composition.js';
 import { createPrefsController } from './js/prefs.js';
 import { initSpeech, speak } from './js/speech.js';
+import { setupPwaController } from './js/pwa.js';
+import {
+  playCorrectSfx, playComboSfx, playSoftMissSfx, playFlipSfx, playCompleteSfx,
+} from './js/sfx.js';
 
 const STORAGE_KEY = 'hsk-vocab-words';
 const STATS_KEY = 'hsk-vocab-stats';
@@ -68,6 +72,8 @@ function submitTypedCharacters(e){
   const correct = typed === w.c.replace(/\s+/g, '');
   bumpStat(w.c, w.m, correct ? 'writeCorrect' : 'writeWrong');
   recordActivity();
+  if (correct) playCorrectSfx(prefs.state.sfxEnabled);
+  else playSoftMissSfx(prefs.state.sfxEnabled);
   msg.textContent = correct ? '' : `Not quite — you wrote ${input.value.trim()}`;
   msg.classList.toggle('ok', correct);
   flashcardTypeChecked = true;
@@ -125,12 +131,16 @@ let chapterTaggedOnly = false;
 const WORD_LIST_PAGE_SIZE = 100;
 let wordListRenderLimit = WORD_LIST_PAGE_SIZE;
 let searchDebounceTimer = null;
-let roundSize = 'all'; // 25|50|100|150|200|250|'all' — how many unique words make up the current round
+let roundSize = 'all'; // 5|10|20|25|50|100|150|200|250|'all' — how many unique words make up the current round
 let roundKeys = null; // array of statKeys in the current round, or null if not yet rolled
 let roundDoneKeys = new Set(); // statKeys answered correctly in the current round (separate from lifetime statsMap)
 let roundMissedKeys = new Set(); // statKeys missed ("wrong" or "don't know") in the current round
-const ROUND_SIZES = [25, 50, 100, 150, 200, 250];
-let progressTags = new Set(); // Settings' progress-list filter; empty means "all lists"
+const ROUND_SIZES = [5, 10, 20, 25, 50, 100, 150, 200, 250];
+let quizCombo = 0;
+let quizBestCombo = 0;
+let activeProgressTab = 'mastered'; // 'mastered' | 'flashcard' | 'writing' | 'wrong' | 'dontknow'
+let progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
+let progressTags = new Set(); // My Progress's list filter; empty means "all lists"
 let screen = 'home'; // 'home' | 'learningHome' | 'wordDecks' | 'myProgress' | 'quiz' | ...
 let screenBeforeSettings = 'home';
 let screenBeforeFlashcards = 'learningHome';
@@ -408,6 +418,7 @@ function rollRound(pool){
   roundDoneKeys = new Set();
   roundMissedKeys = new Set();
   score = 0; total = 0;
+  quizCombo = 0; quizBestCombo = 0;
   saveSession();
 }
 function resolveRoundPool(taggedPool){
@@ -532,10 +543,20 @@ function badgeHTML(tag){
   return `<span class="badge ${cls}"${style}>${escapeHTML(tag)}</span>`;
 }
 
-const DECK_ICONS = {
-  HSK1: '📖', HSK2: '🎓', HSK3: '🎋', HSK4: '🏮',
-  HSK5: '🌸', HSK6: '🏔️', ES1: '🍵', ES2: '🎒',
+const DECK_ICON_SRCS = {
+  HSK1: 'icons/decks/hsk1.png',
+  HSK2: 'icons/decks/hsk2.png',
+  HSK3: 'icons/decks/hsk3.png',
+  HSK4: 'icons/decks/hsk4.png',
+  HSK5: 'icons/decks/hsk5.png',
+  HSK6: 'icons/decks/hsk6.png',
+  ES1: 'icons/decks/es1.png',
+  ES2: 'icons/decks/es2.png',
 };
+function deckIconHTML(tag, fallback = '📝'){
+  const src = DECK_ICON_SRCS[tag];
+  return src ? `<img src="${src}" alt="" aria-hidden="true">` : fallback;
+}
 function countWordsByTag(){
   const counts = new Map();
   basePool().forEach(w => {
@@ -558,7 +579,7 @@ function renderTagRow(containerId, tags){
     const cls = tagClass(t);
     if (cls === 'custom-tag') btn.style.setProperty('--tag-hue', tagHue(t));
     const count = counts.get(t) || 0;
-    const icon = DECK_ICONS[t] || '📝';
+    const icon = deckIconHTML(t);
     btn.innerHTML = `<span class="deck-card-check" aria-hidden="true">✓</span>`
       + `<span class="deck-card-icon" aria-hidden="true">${icon}</span>`
       + `<span class="deck-card-title">${escapeHTML(t)}</span>`
@@ -607,6 +628,56 @@ function renderRoundSizeOptions(){
   });
 }
 
+function renderHomeActionCard(){
+  const stats = computeCheckinStats(activityMap);
+  const goal = prefs.state.dailyGoal;
+  const pct = Math.min(1, stats.todayCount / goal);
+  const ringFill = document.getElementById('dailyGoalRingFill');
+  if (ringFill) {
+    ringFill.setAttribute('stroke-dashoffset', (163.36 * (1 - pct)).toFixed(2));
+    ringFill.classList.toggle('is-complete', stats.todayCount >= goal);
+  }
+  const ringText = document.getElementById('dailyGoalRingText');
+  if (ringText) ringText.textContent = `${stats.todayCount}/${goal}`;
+
+  const remaining = Math.max(0, goal - stats.todayCount);
+  const titleEl = document.getElementById('dailyGoalTitle');
+  const subEl = document.getElementById('dailyGoalSub');
+  if (titleEl) titleEl.textContent = remaining === 0 ? 'Daily Goal complete! 🎉' : "Today's Goal";
+  if (subEl) {
+    subEl.textContent = remaining === 0
+      ? `Great job — ${stats.todayCount} word${stats.todayCount === 1 ? '' : 's'} reviewed today!`
+      : `${remaining} more word${remaining === 1 ? '' : 's'} to hit today's goal`;
+  }
+
+  const streakEl = document.getElementById('homeStreakPill');
+  if (streakEl) streakEl.textContent = `🔥 ${stats.currentStreak}d`;
+
+  const scopeEl = document.getElementById('quickQuizScopeText');
+  if (scopeEl) {
+    const selected = [...activeTags];
+    scopeEl.textContent = selected.length ? selected.join(' · ') : 'HSK1 (default)';
+  }
+
+  const dueWords = combinedPool().filter(isDue);
+  const dueBtn = document.getElementById('homeReviewDueBtn');
+  if (dueBtn) {
+    if (dueWords.length > 0) {
+      dueBtn.disabled = false;
+      dueBtn.textContent = `⏰ Review due (${dueWords.length})`;
+      dueBtn.onclick = () => {
+        screenBeforeFlashcards = 'home';
+        flashcardMode = 'char';
+        startFlashcards(dueWords);
+      };
+    } else {
+      dueBtn.disabled = true;
+      dueBtn.textContent = '✓ All caught up';
+      dueBtn.onclick = null;
+    }
+  }
+}
+
 function updateHomePoolCount(){
   const taggedPool = filteredPool();
   const poolCountEl = document.getElementById('poolCount');
@@ -622,6 +693,7 @@ function updateHomePoolCount(){
     poolCountEl.classList.remove('warning');
   }
   startBtn.disabled = taggedPool.length < 6;
+  renderHomeActionCard();
   updateResumeButton();
 }
 
@@ -789,7 +861,7 @@ function renderLearningHome(){
     const cls = tagClass(t);
     if (cls === 'custom-tag') btn.style.setProperty('--tag-hue', tagHue(t));
     const count = counts.get(t) || 0;
-    const icon = DECK_ICONS[t] || '📘';
+    const icon = deckIconHTML(t, '📘');
     const selected = learningList === t;
     btn.className = `deck-card ${cls}${selected ? ' active' : ''}`;
     btn.setAttribute('aria-pressed', String(selected));
@@ -825,7 +897,7 @@ function renderLearningHome(){
   const duePool = studiedPoolForList(learningList).filter(isDue);
   const allChaptersLabel = learningList && learningChapters.size === 0 ? ' (all chapters)' : '';
   document.getElementById('learningPoolCount').textContent = !learningList
-    ? 'Pick a word list above to start'
+    ? 'Pick a textbook or word list to start'
     : pool.length
       ? `${pool.length} word${pool.length === 1 ? '' : 's'} in this selection${allChaptersLabel} · ${duePool.length} due for review today`
       : 'Pick at least one chapter to continue';
@@ -920,6 +992,7 @@ function renderFlashcard(){
     revealBtn.classList.add('hidden');
     nextBtn.classList.add('hidden');
     doneBox.classList.remove('hidden');
+    playCompleteSfx(prefs.state.sfxEnabled);
     if (progressFill) progressFill.style.width = '100%';
     document.getElementById('flashcardDoneText').textContent =
       `You've reviewed all ${flashcardPool.length} word${flashcardPool.length === 1 ? '' : 's'} in this selection.`;
@@ -1073,6 +1146,7 @@ function revealFlashcard(){
   if (flashcardRevealed || flashcardIndex >= flashcardPool.length) return;
   flashcardRevealed = true;
   saveFlashcardSession();
+  if (flashcardMode !== 'writing') playFlipSfx(prefs.state.sfxEnabled);
   renderFlashcard();
   if (prefs.state.autoPlaySound) speak(flashcardPool[flashcardIndex].c);
 }
@@ -1088,6 +1162,8 @@ function nextFlashcard(){
 function rateAndAdvance(rating){
   const w = flashcardPool[flashcardIndex];
   rateFlashcard(w, rating);
+  if (rating === 'unknown') playSoftMissSfx(prefs.state.sfxEnabled);
+  else playCorrectSfx(prefs.state.sfxEnabled);
   nextFlashcard();
 }
 // writing mode uses a plain correct/wrong mark instead of the char mode's SRS rating, tracked
@@ -1098,6 +1174,8 @@ function rateWritingAndAdvance(correct){
   const w = flashcardPool[flashcardIndex];
   bumpStat(w.c, w.m, correct ? 'writeCorrect' : 'writeWrong');
   recordActivity();
+  if (correct) playCorrectSfx(prefs.state.sfxEnabled);
+  else playSoftMissSfx(prefs.state.sfxEnabled);
   nextFlashcard();
 }
 // In writing mode the card is full of things to tap — the boxes that open the writing panel,
@@ -1188,9 +1266,9 @@ function renderList(){
   document.getElementById('wordViewListBtn').classList.toggle('active', view === 'list');
   document.getElementById('wordViewGridBtn').classList.toggle('active', view === 'grid');
   const emptyState = !expanded && words.length === 0
-    ? '<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No custom words yet — add your own below, or pick a built-in list on the Home screen.</div>'
+    ? '<div class="empty-fox-state"><img src="icons/fox/fox-think.png" alt="" aria-hidden="true"><p>No custom words yet — tap <b>+ Add word</b> above, or pick a filter to browse built-in lists.</p></div>'
     : filtered.length === 0
-    ? '<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No words match your search/filter.</div>'
+    ? '<div class="empty-fox-state"><img src="icons/fox/fox-think.png" alt="" aria-hidden="true"><p>No words match your search or filter.</p></div>'
     : null;
   if (view === 'grid') {
     renderWordGrid(grid, filtered, emptyState, undefined, wordListRenderLimit, () => {
@@ -1392,6 +1470,7 @@ function renderProgress(){
 
   renderCheckinHeatmap();
   renderWeeklyActivityChart();
+  renderProgressTab();
 }
 function renderCheckinHeatmap(){
   const grid = document.getElementById('checkinHeatmapGrid');
@@ -1463,7 +1542,7 @@ function renderWeeklyActivityChart(){
   if (!chart || !totalEl) return;
 
   const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const DAILY_GOAL = 20;
+  const DAILY_GOAL = prefs.state.dailyGoal;
   const MAX_BAR_PX = 62;
   const now = new Date();
   const days = [];
@@ -1544,11 +1623,12 @@ function startPracticeRound(words){
   roundDoneKeys = new Set();
   roundMissedKeys = new Set();
   score = 0; total = 0;
+  quizCombo = 0; quizBestCombo = 0;
   saveSession();
   showScreen('quiz');
 }
 
-// shared by every My Progress list screen (and Word Decks) — shows/hides the row-list vs.
+// shared by My Progress, Component Family, and Word Decks — shows/hides the row-list vs.
 // grid containers and syncs the toggle buttons' active state to the one global wordListView
 function applyWordListView(listBoxId, gridBoxId, listBtnId, gridBtnId){
   const view = prefs.state.wordListView;
@@ -1559,68 +1639,30 @@ function applyWordListView(listBoxId, gridBoxId, listBtnId, gridBtnId){
 }
 // renders either the row list (via buildRow, screen-specific) or the shared pinyin/hanzi grid,
 // whichever wordListView currently selects — both draw from the same `words` array/emptyState
-function renderListOrGrid(words, emptyState, listBoxId, gridBoxId, fromScreen, buildRow){
+function renderListOrGrid(words, emptyState, listBoxId, gridBoxId, fromScreen, buildRow, limit, onShowMore){
   if (prefs.state.wordListView === 'grid') {
-    renderWordGrid(document.getElementById(gridBoxId), words, emptyState, fromScreen);
+    renderWordGrid(document.getElementById(gridBoxId), words, emptyState, fromScreen, limit, onShowMore);
   } else {
     const box = document.getElementById(listBoxId);
     box.innerHTML = '';
-    if (emptyState) { box.innerHTML = emptyState; }
-    else { words.forEach(w => box.appendChild(buildRow(w))); }
+    if (emptyState) { box.innerHTML = emptyState; return; }
+    const visible = limit && words.length > limit ? words.slice(0, limit) : words;
+    const frag = document.createDocumentFragment();
+    visible.forEach(w => frag.appendChild(buildRow(w)));
+    if (limit && words.length > limit && onShowMore) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'outline-btn show-more-btn';
+      moreBtn.textContent = `Show more (${visible.length} of ${words.length})`;
+      moreBtn.onclick = onShowMore;
+      frag.appendChild(moreBtn);
+    }
+    box.appendChild(frag);
   }
 }
 
-function renderProgressWrong(){
-  renderProgressFilterRow('wrongFilterRow', renderProgressWrong);
-  renderProgressSortRow('wrongSortRow', renderProgressWrong);
-  const wrongWords = sortProgressWords(progressPool().filter(w => w.wrong > 0), 'wrong');
-  applyWordListView('wrongList', 'wrongGrid', 'wrongViewListBtn', 'wrongViewGridBtn');
-  const emptyState = wrongWords.length === 0
-    ? '<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No wrong answers yet — nice!</div>' : null;
-  renderListOrGrid(wrongWords, emptyState, 'wrongList', 'wrongGrid', 'progressWrong',
-    w => buildWordRow(w, 'wrong', renderProgressWrong, 'progressWrong'));
-  document.getElementById('resetWrongBtn').classList.toggle('hidden', wrongWords.length === 0);
-  const practiceBtn = document.getElementById('practiceWrongBtn');
-  practiceBtn.classList.toggle('hidden', wrongWords.length === 0);
-  practiceBtn.textContent = `▶ Practice these words (${wrongWords.length})`;
-  practiceBtn.onclick = () => startPracticeRound(wrongWords);
-}
-
-function renderProgressDontKnow(){
-  renderProgressFilterRow('dontKnowFilterRow', renderProgressDontKnow);
-  renderProgressSortRow('dontKnowSortRow', renderProgressDontKnow);
-  const dontKnowWords = sortProgressWords(progressPool().filter(w => w.dontknow > 0), 'dontknow');
-  applyWordListView('dontKnowList', 'dontKnowGrid', 'dontKnowViewListBtn', 'dontKnowViewGridBtn');
-  const emptyState = dontKnowWords.length === 0
-    ? '<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">Nothing marked "I don\'t know" yet.</div>' : null;
-  renderListOrGrid(dontKnowWords, emptyState, 'dontKnowList', 'dontKnowGrid', 'progressDontKnow',
-    w => buildWordRow(w, 'dontknow', renderProgressDontKnow, 'progressDontKnow'));
-  document.getElementById('resetDontKnowBtn').classList.toggle('hidden', dontKnowWords.length === 0);
-  const practiceBtn = document.getElementById('practiceDontKnowBtn');
-  practiceBtn.classList.toggle('hidden', dontKnowWords.length === 0);
-  practiceBtn.textContent = `▶ Practice these words (${dontKnowWords.length})`;
-  practiceBtn.onclick = () => startPracticeRound(dontKnowWords);
-}
-
-function renderProgressMastered(){
-  renderProgressFilterRow('masteredFilterRow', renderProgressMastered);
-  renderProgressSortRow('masteredSortRow', renderProgressMastered);
-  const masteredWords = sortProgressWords(progressPool().filter(w => w.correct > 0), 'correct');
-  applyWordListView('masteredList', 'masteredGrid', 'masteredViewListBtn', 'masteredViewGridBtn');
-  const emptyState = masteredWords.length === 0
-    ? '<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No mastered words yet.</div>' : null;
-  // clearing a mastered word's "correct" count un-masters it, so it can appear in quizzes again
-  renderListOrGrid(masteredWords, emptyState, 'masteredList', 'masteredGrid', 'progressMastered',
-    w => buildWordRow(w, 'correct', renderProgressMastered, 'progressMastered'));
-  document.getElementById('resetMasteredBtn').classList.toggle('hidden', masteredWords.length === 0);
-  const practiceBtn = document.getElementById('practiceMasteredBtn');
-  practiceBtn.classList.toggle('hidden', masteredWords.length === 0);
-  practiceBtn.textContent = `▶ Practice these words (${masteredWords.length})`;
-  practiceBtn.onclick = () => startPracticeRound(masteredWords);
-}
-
 // words with at least one writing-mode rating — separate from progressPool()'s quiz-derived
-// screens (Wrong/DontKnow/Mastered), since writeCorrect/writeWrong track a different skill
+// stats (Wrong/DontKnow/Mastered), since writeCorrect/writeWrong track a different skill
 function writingPracticePool(){
   return progressPool().filter(w => w.writeCorrect > 0 || w.writeWrong > 0);
 }
@@ -1645,25 +1687,8 @@ function buildWritingProgressRow(w, onCleared){
     clearWordWriting(w.c, w.m);
     if (onCleared) onCleared();
   };
-  bindRowActivation(row, () => showWordDetail(w, 'progressWriting'));
+  bindRowActivation(row, () => showWordDetail(w, 'myProgress'));
   return row;
-}
-function renderProgressWriting(){
-  renderProgressFilterRow('writingFilterRow', renderProgressWriting);
-  renderProgressSortRow('writingSortRow', renderProgressWriting);
-  const writingWords = sortProgressWords(writingPracticePool(), 'writeCorrect', ['writeCorrect', 'writeWrong']);
-  applyWordListView('writingList', 'writingGrid', 'writingViewListBtn', 'writingViewGridBtn');
-  const emptyState = writingWords.length === 0
-    ? '<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No words practiced with Write mode yet.</div>' : null;
-  renderListOrGrid(writingWords, emptyState, 'writingList', 'writingGrid', 'progressWriting',
-    w => buildWritingProgressRow(w, renderProgressWriting));
-  document.getElementById('resetWritingBtn').classList.toggle('hidden', writingWords.length === 0);
-  // routes into a flashcard session pinned to Write mode, regardless of whatever the Learning
-  // Mode picker's mode toggle is currently set to — matches "practice exactly this list" intent
-  const practiceBtn = document.getElementById('practiceWritingBtn');
-  practiceBtn.classList.toggle('hidden', writingWords.length === 0);
-  practiceBtn.textContent = `▶ Practice these words (${writingWords.length})`;
-  practiceBtn.onclick = () => { screenBeforeFlashcards = 'progressWriting'; flashcardMode = 'writing'; startFlashcards(writingWords); };
 }
 
 /* ---------- component family: every word built from one component ---------- */
@@ -1723,29 +1748,6 @@ function flashcardStudiedPool(){
     && (progressTags.size === 0 || w.tags.some(t => progressTags.has(t))));
 }
 
-// unlike the other 3 lists (which sort "worst first" by a wrong/dontknow/correct count),
-// least-confident-first here means lowest SRS interval index — no percent-accuracy concept
-// applies to flashcard self-ratings
-function renderProgressFlashcard(){
-  // restricted to chapter-tagged lists only — this filter exists to narrow "studied via
-  // flashcard" down to a specific list for chapter-based review, which only makes sense for
-  // lists that actually have chapters (HSK1, ES1, ES2)
-  renderProgressFilterRow('flashcardListFilterRow', renderProgressFlashcard, chapterTaggedListTags());
-  renderSrsLevelFilterRow('flashcardFilterRow', renderProgressFlashcard);
-  const studiedWords = flashcardStudiedPool().sort((a, b) => a.srs.intervalIndex - b.srs.intervalIndex);
-  applyWordListView('flashcardProgressList', 'flashcardGrid', 'flashcardViewListBtn', 'flashcardViewGridBtn');
-  const emptyState = studiedWords.length === 0
-    ? '<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No words studied in Flashcard mode yet.</div>' : null;
-  renderListOrGrid(studiedWords, emptyState, 'flashcardProgressList', 'flashcardGrid', 'progressFlashcard',
-    w => buildFlashcardProgressRow(w, renderProgressFlashcard));
-  document.getElementById('resetFlashcardProgressBtn').classList.toggle('hidden', studiedWords.length === 0);
-  // routes to Flashcard, not Quiz — flashcard is what actually reads/updates srsMap, so it's
-  // the mode that matches what this list is tracking (see SRS_LEVELS)
-  const practiceBtn = document.getElementById('practiceFlashcardProgressBtn');
-  practiceBtn.classList.toggle('hidden', studiedWords.length === 0);
-  practiceBtn.textContent = `▶ Review these words (${studiedWords.length})`;
-  practiceBtn.onclick = () => { screenBeforeFlashcards = 'progressFlashcard'; flashcardMode = 'char'; startFlashcards(studiedWords); };
-}
 function buildFlashcardProgressRow(w, onCleared){
   const badges = w.tags.map(badgeHTML).join(' ');
   const row = document.createElement('div');
@@ -1764,12 +1766,12 @@ function buildFlashcardProgressRow(w, onCleared){
     clearWordSrs(w.c, w.m);
     if (onCleared) onCleared();
   };
-  bindRowActivation(row, () => showWordDetail(w, 'progressFlashcard'));
+  bindRowActivation(row, () => showWordDetail(w, 'myProgress'));
   return row;
 }
 
 // clears just one stat field across the filtered pool, leaving the other fields untouched —
-// unlike "Reset all progress" on the hub, which wipes every field for those words
+// unlike "Reset quiz & writing" on the hub, which wipes every field for those words
 function resetProgressField(field, label, onDone){
   const scopeLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
   const ok = confirm(`Clear "${label}" history for ${scopeLabel}? This can't be undone.`);
@@ -1777,24 +1779,110 @@ function resetProgressField(field, label, onDone){
   progressPool().forEach(w => clearWordStat(w.c, w.m, field));
   onDone();
 }
-document.getElementById('resetWrongBtn').onclick = () => resetProgressField('wrong', "gotten wrong", renderProgressWrong);
-document.getElementById('resetDontKnowBtn').onclick = () => resetProgressField('dontknow', "marked I don't know", renderProgressDontKnow);
-document.getElementById('resetMasteredBtn').onclick = () => resetProgressField('correct', "mastered", renderProgressMastered);
-document.getElementById('resetFlashcardProgressBtn').onclick = () => {
-  const levelLabel = progressSrsLevels.size === 0 ? 'all levels' : [...progressSrsLevels].map(i => SRS_LEVELS[i].label).join(', ');
-  const listLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
-  const ok = confirm(`Clear flashcard study progress for ${levelLabel} (${listLabel})? This can't be undone.`);
-  if (!ok) return;
-  flashcardStudiedPool().forEach(w => clearWordSrs(w.c, w.m));
-  renderProgressFlashcard();
-};
-document.getElementById('resetWritingBtn').onclick = () => {
-  const scopeLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
-  const ok = confirm(`Clear writing-practice progress for ${scopeLabel}? This can't be undone.`);
-  if (!ok) return;
-  writingPracticePool().forEach(w => clearWordWriting(w.c, w.m));
-  renderProgressWriting();
-};
+
+// Unified 5-tab explorer inside My Progress: Mastered / Flashcards / Writing / Wrong / Don't know
+function renderProgressTab(){
+  document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
+    const active = btn.dataset.ptab === activeProgressTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  const isFc = activeProgressTab === 'flashcard';
+  renderProgressFilterRow('progressTabListFilterRow', () => {
+    progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
+    renderProgress();
+  }, isFc ? chapterTaggedListTags() : undefined);
+
+  const srsRow = document.getElementById('progressTabSrsFilterRow');
+  const sortRow = document.getElementById('progressTabSortRow');
+  srsRow.classList.toggle('hidden', !isFc);
+  sortRow.classList.toggle('hidden', isFc);
+  if (isFc) {
+    renderSrsLevelFilterRow('progressTabSrsFilterRow', () => {
+      progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
+      renderProgress();
+    });
+  } else {
+    renderProgressSortRow('progressTabSortRow', () => {
+      progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
+      renderProgressTab();
+    });
+  }
+
+  let items = [];
+  let emptyMsg = 'Nothing here yet.';
+  let buildRow = null;
+  let practiceLabel = '';
+  let onPractice = null;
+  let onReset = null;
+
+  if (activeProgressTab === 'mastered') {
+    items = sortProgressWords(progressPool().filter(w => w.correct > 0), 'correct');
+    emptyMsg = 'No mastered words yet — answer quiz questions to build this list.';
+    buildRow = w => buildWordRow(w, 'correct', renderProgress, 'myProgress');
+    practiceLabel = `▶ Practice mastered (${items.length})`;
+    onPractice = () => startPracticeRound(items);
+    onReset = () => resetProgressField('correct', 'mastered', renderProgress);
+  } else if (activeProgressTab === 'flashcard') {
+    items = flashcardStudiedPool().sort((a, b) => a.srs.intervalIndex - b.srs.intervalIndex);
+    emptyMsg = 'No words studied in Flashcard mode yet.';
+    buildRow = w => buildFlashcardProgressRow(w, renderProgress);
+    practiceLabel = `▶ Review flashcards (${items.length})`;
+    onPractice = () => { screenBeforeFlashcards = 'myProgress'; flashcardMode = 'char'; startFlashcards(items); };
+    onReset = () => {
+      const levelLabel = progressSrsLevels.size === 0 ? 'all levels' : [...progressSrsLevels].map(i => SRS_LEVELS[i].label).join(', ');
+      const listLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
+      if (!confirm(`Clear flashcard study progress for ${levelLabel} (${listLabel})? This can't be undone.`)) return;
+      flashcardStudiedPool().forEach(w => clearWordSrs(w.c, w.m));
+      renderProgress();
+    };
+  } else if (activeProgressTab === 'writing') {
+    items = sortProgressWords(writingPracticePool(), 'writeCorrect', ['writeCorrect', 'writeWrong']);
+    emptyMsg = 'No words practiced with Write mode yet.';
+    buildRow = w => buildWritingProgressRow(w, renderProgress);
+    practiceLabel = `▶ Practice writing (${items.length})`;
+    onPractice = () => { screenBeforeFlashcards = 'myProgress'; flashcardMode = 'writing'; startFlashcards(items); };
+    onReset = () => {
+      const scopeLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
+      if (!confirm(`Clear writing-practice progress for ${scopeLabel}? This can't be undone.`)) return;
+      writingPracticePool().forEach(w => clearWordWriting(w.c, w.m));
+      renderProgress();
+    };
+  } else if (activeProgressTab === 'wrong') {
+    items = sortProgressWords(progressPool().filter(w => w.wrong > 0), 'wrong');
+    emptyMsg = 'No wrong answers yet — nice!';
+    buildRow = w => buildWordRow(w, 'wrong', renderProgress, 'myProgress');
+    practiceLabel = `▶ Practice wrong words (${items.length})`;
+    onPractice = () => startPracticeRound(items);
+    onReset = () => resetProgressField('wrong', 'gotten wrong', renderProgress);
+  } else {
+    items = sortProgressWords(progressPool().filter(w => w.dontknow > 0), 'dontknow');
+    emptyMsg = 'Nothing marked "I don\'t know" yet.';
+    buildRow = w => buildWordRow(w, 'dontknow', renderProgress, 'myProgress');
+    practiceLabel = `▶ Practice these words (${items.length})`;
+    onPractice = () => startPracticeRound(items);
+    onReset = () => resetProgressField('dontknow', "marked I don't know", renderProgress);
+  }
+
+  applyWordListView('progressTabList', 'progressTabGrid', 'progressTabViewListBtn', 'progressTabViewGridBtn');
+  const emptyState = items.length === 0
+    ? `<div class="empty-fox-state"><img src="icons/fox/fox-sleep.png" alt="" aria-hidden="true"><p>${escapeHTML(emptyMsg)}</p></div>`
+    : null;
+  renderListOrGrid(items, emptyState, 'progressTabList', 'progressTabGrid', 'myProgress', buildRow, progressTabRenderLimit, () => {
+    progressTabRenderLimit += WORD_LIST_PAGE_SIZE;
+    renderProgressTab();
+  });
+
+  const practiceBtn = document.getElementById('progressTabPracticeBtn');
+  practiceBtn.classList.toggle('hidden', items.length === 0);
+  practiceBtn.textContent = practiceLabel;
+  practiceBtn.onclick = onPractice;
+
+  const resetBtn = document.getElementById('progressTabResetBtn');
+  resetBtn.classList.toggle('hidden', items.length === 0);
+  resetBtn.onclick = onReset;
+}
 
 document.getElementById('resetProgressBtn').onclick = () => {
   const scopeLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
@@ -2003,6 +2091,20 @@ function pickDistractors(pool, word, n){
   return selectDistractors(pool, word, n, { lookAlikeChoices: prefs.state.lookAlikeChoices, getWordComponents: wordComponents });
 }
 
+function syncQuizComboUI(){
+  const pill = document.getElementById('quizComboPill');
+  const text = document.getElementById('quizComboText');
+  if (!pill || !text) return;
+  const show = quizCombo >= 2;
+  pill.classList.toggle('hidden', !show);
+  if (show) {
+    text.textContent = `🔥 x${quizCombo}`;
+    pill.classList.remove('pop');
+    void pill.offsetWidth;
+    pill.classList.add('pop');
+  }
+}
+
 function newQuestion(){
   const taggedPool = filteredPool();
   if (taggedPool.length < 6) {
@@ -2015,6 +2117,7 @@ function newQuestion(){
   document.getElementById('quizPositionText').textContent = `${done} / ${pool.length}`;
   document.getElementById('quizProgressFill').style.width = pool.length ? `${(done / pool.length) * 100}%` : '0%';
   document.getElementById('scoreOut').textContent = score;
+  syncQuizComboUI();
 
   // once a word is answered correctly it's "done" and stops appearing as a question this round;
   // wrong/don't-know words keep coming back until they're answered correctly
@@ -2033,6 +2136,9 @@ function newQuestion(){
   feedback.className = 'feedback';
   document.getElementById('quizRevealActions').classList.add('hidden');
   document.getElementById('quizMetaList').classList.add('hidden');
+  const quizNextBtn = document.getElementById('quizNextBtn');
+  quizNextBtn.classList.add('hidden');
+  quizNextBtn.onclick = null;
   const dontKnowWrap = document.getElementById('dontKnowWrap');
   const dontKnowBtn = document.getElementById('dontKnowBtn');
   dontKnowBtn.disabled = false;
@@ -2081,15 +2187,16 @@ function newQuestion(){
   opts.innerHTML = '';
   opts.classList.remove('hidden');
 
-  const numChoices = Math.min(6, pool.length);
+  const distractorSource = pool.length >= 6 ? pool : taggedPool;
+  const numChoices = Math.min(6, distractorSource.length);
   let choiceWords;
   if (isMultiSense) {
     const requiredKeys = new Set(requiredWords.map(w => statKey(w.c, w.m)));
-    const distractorPool = pool.filter(w => !requiredKeys.has(statKey(w.c, w.m)));
+    const distractorPool = distractorSource.filter(w => !requiredKeys.has(statKey(w.c, w.m)));
     const distractors = pickDistractors(distractorPool, word, Math.max(0, numChoices - requiredWords.length));
     choiceWords = [...requiredWords, ...distractors].sort(() => Math.random() - 0.5);
   } else {
-    const distractors = pickDistractors(pool, word, numChoices - 1);
+    const distractors = pickDistractors(distractorSource, word, numChoices - 1);
     choiceWords = [...distractors, word].sort(() => Math.random() - 0.5);
   }
 
@@ -2126,7 +2233,17 @@ function newQuestion(){
     // reveal a single flashcard-style answer, matching the Word Detail screen's layout
     // (character + pinyin + meaning + topic/POS per sense), tinted green/red for correct/wrong
     // instead of the list's own accent color; it auto-advances after a couple seconds, but
-    // tapping/clicking the card jumps ahead immediately.
+    // tapping/clicking the card or the thumb-zone Next button jumps ahead immediately.
+    if (outcome === 'correct') {
+      quizCombo++;
+      if (quizCombo > quizBestCombo) quizBestCombo = quizCombo;
+      if (quizCombo >= 3) playComboSfx(prefs.state.sfxEnabled);
+      else playCorrectSfx(prefs.state.sfxEnabled);
+    } else {
+      quizCombo = 0;
+      playSoftMissSfx(prefs.state.sfxEnabled);
+    }
+    syncQuizComboUI();
     recordActivity();
     opts.classList.add('hidden');
     dontKnowWrap.classList.add('hidden');
@@ -2158,6 +2275,7 @@ function newQuestion(){
       clearTimeout(quizAutoAdvanceTimer);
       quizAutoAdvanceTimer = null;
       questionBox.onclick = null;
+      quizNextBtn.onclick = null;
       newQuestion();
     };
     questionBox.onclick = advance;
@@ -2179,8 +2297,11 @@ function newQuestion(){
     // multi-sense answer can mark 2+ pool entries done in one go, not just `word` alone.
     const isRoundFinisher = outcome === 'correct' && pool.every(w => roundDoneKeys.has(statKey(w.c, w.m)));
     document.getElementById('quizRevealTip').textContent = isRoundFinisher
-      ? 'Tap card or press Enter to see results'
-      : 'Tap card or press Enter for next';
+      ? 'Tap Next or press Enter to see results'
+      : 'Tap Next or press Enter for next';
+    quizNextBtn.textContent = isRoundFinisher ? 'See results →' : 'Next word →';
+    quizNextBtn.classList.remove('hidden');
+    quizNextBtn.onclick = advance;
     if (!isRoundFinisher) {
       quizAutoAdvanceTimer = setTimeout(() => { if (screen === 'quiz') advance(); }, 2500);
     }
@@ -2227,9 +2348,17 @@ function newQuestion(){
 }
 
 function renderResults(){
+  playCompleteSfx(prefs.state.sfxEnabled);
   const taggedPool = filteredPool();
   const pool = resolveRoundPool(taggedPool);
   const missed = pool.filter(w => roundMissedKeys.has(statKey(w.c, w.m)));
+
+  const bestComboEl = document.getElementById('resultsBestCombo');
+  if (bestComboEl) {
+    const showCombo = quizBestCombo >= 2;
+    bestComboEl.classList.toggle('hidden', !showCombo);
+    if (showCombo) bestComboEl.textContent = `Best combo: 🔥 x${quizBestCombo}`;
+  }
 
   const tv = tintOf(primaryTag([...activeTags]));
   document.getElementById('scoreCircle').style.background = `var(${tv.bg})`;
@@ -2253,6 +2382,7 @@ document.getElementById('playAgainBtn').onclick = () => {
   roundDoneKeys = new Set();
   roundMissedKeys = new Set();
   score = 0; total = 0;
+  quizCombo = 0; quizBestCombo = 0;
   saveSession();
   showScreen('quiz');
 };
@@ -2266,13 +2396,34 @@ document.getElementById('startBtn').onclick = () => {
   // Start always begins a genuinely new round — Resume is the explicit way to continue
   // whatever round was already in progress instead
   clearRoundState();
+  quizCombo = 0; quizBestCombo = 0;
   saveSession();
   showScreen('quiz');
 };
 document.getElementById('resumeBtn').onclick = () => showScreen('quiz');
 
+document.querySelectorAll('[data-quick-quiz]').forEach((btn) => {
+  btn.onclick = () => {
+    const size = Number(btn.dataset.quickQuiz) || 10;
+    if (filteredPool().length < 6) {
+      activeTags = new Set(['HSK1']);
+      activeTopics = new Set();
+      renderTagOptions();
+      renderTopicFilter();
+    }
+    roundSize = size;
+    clearRoundState();
+    quizCombo = 0;
+    quizBestCombo = 0;
+    saveSession();
+    renderRoundSizeOptions();
+    updateHomePoolCount();
+    showScreen('quiz');
+  };
+});
+
 /* ---------- navigation ---------- */
-const SCREENS = ['home', 'learningHome', 'flashcards', 'quiz', 'results', 'settings', 'chapterProgress', 'wordDecks', 'myProgress', 'progressWrong', 'progressDontKnow', 'progressMastered', 'progressFlashcard', 'progressWriting', 'addWord', 'wordDetail', 'componentFamily'];
+const SCREENS = ['home', 'learningHome', 'flashcards', 'quiz', 'results', 'settings', 'chapterProgress', 'wordDecks', 'myProgress', 'addWord', 'wordDetail', 'componentFamily'];
 const HUB_SCREENS = new Set(['home', 'learningHome', 'wordDecks', 'myProgress']);
 function showScreen(name, options = {}){
   if (name !== 'quiz') {
@@ -2284,16 +2435,17 @@ function showScreen(name, options = {}){
   }
   SCREENS.forEach(s => document.getElementById(s + 'Screen').classList.toggle('hidden', s !== name));
   screen = name;
+  const isHub = HUB_SCREENS.has(name);
+  const appShell = document.getElementById('appShell');
+  if (appShell) appShell.classList.toggle('nav-hidden', !isHub);
   const bottomNav = document.getElementById('bottomNav');
-  if (bottomNav) {
-    bottomNav.classList.toggle('hidden', !HUB_SCREENS.has(name));
-    bottomNav.querySelectorAll('.bottom-nav-btn[data-nav]').forEach((btn) => {
-      const active = btn.dataset.nav === name;
-      btn.classList.toggle('active', active);
-      if (active) btn.setAttribute('aria-current', 'page');
-      else btn.removeAttribute('aria-current');
-    });
-  }
+  if (bottomNav) bottomNav.classList.toggle('hidden', !isHub);
+  document.querySelectorAll('#bottomNav .bottom-nav-btn[data-nav], #sidebarNav .sidebar-nav-btn[data-nav]').forEach((btn) => {
+    const active = btn.dataset.nav === name;
+    btn.classList.toggle('active', active);
+    if (active) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  });
   // which of the two resumable sessions to prefer on the next load, if both are pending
   if (name === 'quiz' || name === 'flashcards') {
     try { localStorage.setItem(LAST_STUDY_MODE_KEY, name); } catch (e) {}
@@ -2306,11 +2458,6 @@ function showScreen(name, options = {}){
   if (name === 'chapterProgress') renderChapterProgressScreen();
   if (name === 'wordDecks') { renderListFilterOptions(); renderDeckTopicFilter(); renderList(); }
   if (name === 'myProgress') renderProgress();
-  if (name === 'progressWrong') renderProgressWrong();
-  if (name === 'progressDontKnow') renderProgressDontKnow();
-  if (name === 'progressMastered') renderProgressMastered();
-  if (name === 'progressFlashcard') renderProgressFlashcard();
-  if (name === 'progressWriting') renderProgressWriting();
   if (name === 'addWord') { renderAddWordLevelOptions(); renderAddWordTopicOptions(); renderAddWordPosOptions(); }
   if (name === 'wordDetail') renderWordDetail();
   if (name === 'componentFamily') renderComponentFamily();
@@ -2418,9 +2565,10 @@ function renderWordDetail(){
   document.getElementById('detailStats').classList.toggle('hidden', !anyQuiz && !anyWriting && !anyMemory);
 }
 
-document.querySelectorAll('#bottomNav .bottom-nav-btn[data-nav]').forEach((btn) => {
+document.querySelectorAll('#bottomNav .bottom-nav-btn[data-nav], #sidebarNav .sidebar-nav-btn[data-nav]').forEach((btn) => {
   btn.onclick = () => showScreen(btn.dataset.nav);
 });
+document.getElementById('sidebarSettingsBtn').onclick = () => { screenBeforeSettings = screen; showScreen('settings'); };
 document.getElementById('homeSettingsBtn').onclick = () => { screenBeforeSettings = 'home'; showScreen('settings'); };
 document.getElementById('learningSettingsBtn').onclick = () => { screenBeforeSettings = 'learningHome'; showScreen('settings'); };
 document.getElementById('decksSettingsBtn').onclick = () => { screenBeforeSettings = 'wordDecks'; showScreen('settings'); };
@@ -2431,37 +2579,31 @@ document.getElementById('settingsBackBtn').onclick = () => {
   if (screenBeforeSettings === 'quiz' && currentQuizWord) showScreen('quiz', { preserveQuestion: true });
   else showScreen(screenBeforeSettings);
 };
-// one shared list/grid preference across Word Decks and every My Progress list screen —
+// one shared list/grid preference across Word Decks, My Progress, and Component Family —
 // onRender re-renders whichever screen the toggle was clicked from
 function setWordListView(mode, onRender){
   prefs.setWordListView(mode);
   wordListRenderLimit = WORD_LIST_PAGE_SIZE;
+  progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
   onRender();
 }
 [
   ['wordViewListBtn', 'wordViewGridBtn', renderList],
-  ['wrongViewListBtn', 'wrongViewGridBtn', renderProgressWrong],
-  ['dontKnowViewListBtn', 'dontKnowViewGridBtn', renderProgressDontKnow],
-  ['masteredViewListBtn', 'masteredViewGridBtn', renderProgressMastered],
-  ['flashcardViewListBtn', 'flashcardViewGridBtn', renderProgressFlashcard],
+  ['progressTabViewListBtn', 'progressTabViewGridBtn', renderProgressTab],
   ['familyViewListBtn', 'familyViewGridBtn', renderComponentFamily],
-  ['writingViewListBtn', 'writingViewGridBtn', renderProgressWriting],
 ].forEach(([listId, gridId, onRender]) => {
   document.getElementById(listId).onclick = () => setWordListView('list', onRender);
   document.getElementById(gridId).onclick = () => setWordListView('grid', onRender);
 });
+document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
+  btn.onclick = () => {
+    activeProgressTab = btn.dataset.ptab;
+    progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
+    renderProgressTab();
+  };
+});
 document.getElementById('openChapterProgressBtn').onclick = () => showScreen('chapterProgress');
 document.getElementById('chapterProgressBackBtn').onclick = () => showScreen('settings');
-document.getElementById('openProgressWrongBtn').onclick = () => showScreen('progressWrong');
-document.getElementById('progressWrongBackBtn').onclick = () => showScreen('myProgress');
-document.getElementById('openProgressDontKnowBtn').onclick = () => showScreen('progressDontKnow');
-document.getElementById('progressDontKnowBackBtn').onclick = () => showScreen('myProgress');
-document.getElementById('openProgressMasteredBtn').onclick = () => showScreen('progressMastered');
-document.getElementById('progressMasteredBackBtn').onclick = () => showScreen('myProgress');
-document.getElementById('openProgressFlashcardBtn').onclick = () => showScreen('progressFlashcard');
-document.getElementById('progressFlashcardBackBtn').onclick = () => showScreen('myProgress');
-document.getElementById('openProgressWritingBtn').onclick = () => showScreen('progressWriting');
-document.getElementById('progressWritingBackBtn').onclick = () => showScreen('myProgress');
 document.getElementById('openAddWordBtn').onclick = () => showScreen('addWord');
 document.getElementById('addWordBackBtn').onclick = () => showScreen('wordDecks');
 document.getElementById('flashcardTypeForm').onsubmit = submitTypedCharacters;
@@ -2546,11 +2688,30 @@ document.getElementById('flashcardStrokeReplayBtn').onclick = (e) => {
 };
 document.getElementById('flashcardSpeed1xBtn').onclick = (e) => { e.stopPropagation(); setStrokeAnimSpeed(1); };
 document.getElementById('flashcardSpeed2xBtn').onclick = (e) => { e.stopPropagation(); setStrokeAnimSpeed(2); };
-document.getElementById('darkModeToggle').onclick = () => prefs.toggleDarkMode();
+document.querySelectorAll('#themeModeRow [data-theme-mode]').forEach((btn) => {
+  btn.onclick = () => prefs.setThemeMode(btn.dataset.themeMode);
+});
+document.querySelectorAll('#dailyGoalRow [data-goal]').forEach((btn) => {
+  btn.onclick = () => {
+    prefs.setDailyGoal(btn.dataset.goal);
+    renderHomeActionCard();
+    renderWeeklyActivityChart();
+  };
+});
+const dailyGoalCustomInput = document.getElementById('dailyGoalCustomInput');
+dailyGoalCustomInput.onchange = (e) => {
+  prefs.setDailyGoal(e.target.value);
+  renderHomeActionCard();
+  renderWeeklyActivityChart();
+};
 document.querySelectorAll('#paletteRow .mode-switch-btn').forEach((btn) => {
   btn.onclick = () => prefs.setPalette(btn.dataset.palette);
 });
 document.getElementById('autoPlaySoundToggle').onclick = () => prefs.toggleBoolPref('autoPlaySound', 'autoPlaySoundToggle');
+document.getElementById('sfxToggle').onclick = () => {
+  prefs.toggleBoolPref('sfxEnabled', 'sfxToggle');
+  if (prefs.state.sfxEnabled) playCorrectSfx(true);
+};
 document.getElementById('hardModeToggle').onclick = () => prefs.toggleBoolPref('hardMode', 'hardModeToggle');
 document.getElementById('lookAlikeToggle').onclick = () => prefs.toggleBoolPref('lookAlikeChoices', 'lookAlikeToggle');
 document.querySelectorAll('#hanziFontRow .mode-switch-btn').forEach((btn) => {
@@ -2665,6 +2826,7 @@ document.getElementById('checkUpdateBtn').onclick = async () => {
 
 /* ---------- init ---------- */
 initSpeech();
+setupPwaController();
 prefs.loadAll();
 loadStats();
 loadSrs();

@@ -4,12 +4,29 @@ export const PREF_KEYS = {
   theme: 'hsk-vocab-theme',
   palette: 'hsk-vocab-palette',
   autoPlaySound: 'hsk-vocab-autoplay-sound',
+  sfxEnabled: 'hsk-vocab-sfx-enabled',
+  dailyGoal: 'hsk-vocab-daily-goal',
   hardMode: 'hsk-vocab-hard-mode',
   lookAlikeChoices: 'hsk-vocab-lookalike-choices',
   hanziFont: 'hsk-vocab-hanzi-font',
   writingInputMode: 'hsk-vocab-writing-input',
   wordListView: 'hsk-vocab-word-list-view',
 };
+
+export const DAILY_GOAL_OPTIONS = [10, 20, 30, 50];
+export const DAILY_GOAL_MIN = 1;
+export const DAILY_GOAL_MAX = 500;
+
+export function normalizeDailyGoal(value){
+  if (value === null || value === undefined || value === '') return 20;
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n) || n < DAILY_GOAL_MIN) return 20;
+  return Math.min(DAILY_GOAL_MAX, n);
+}
+
+export function normalizeThemeMode(value){
+  return (value === 'light' || value === 'dark') ? value : 'system';
+}
 
 export function normalizePalette(value){
   return (value === 'indigo' || value === 'sage') ? value : 'pastel';
@@ -55,9 +72,12 @@ export function syncMetaThemeColor(){
 
 export function createPrefsController(){
   const state = {
+    themeMode: 'system',
     darkMode: false,
     palette: 'pastel',
     autoPlaySound: true,
+    sfxEnabled: true,
+    dailyGoal: 20,
     hardMode: false,
     lookAlikeChoices: false,
     hanziFont: 'serif',
@@ -65,9 +85,16 @@ export function createPrefsController(){
     wordListView: 'list',
   };
 
+  let systemThemeMedia = null;
+  function systemPrefersDark(){
+    return !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
   function applyTheme(){
+    state.darkMode = state.themeMode === 'dark' || (state.themeMode === 'system' && systemPrefersDark());
     document.documentElement.dataset.theme = state.darkMode ? 'dark' : 'light';
-    syncToggleEl('darkModeToggle', state.darkMode);
+    document.querySelectorAll('#themeModeRow [data-theme-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.themeMode === state.themeMode);
+    });
     syncMetaThemeColor();
   }
   function applyPalette(){
@@ -77,6 +104,13 @@ export function createPrefsController(){
       btn.classList.toggle('active', btn.dataset.palette === state.palette);
     });
     syncMetaThemeColor();
+  }
+  function applyDailyGoal(){
+    document.querySelectorAll('#dailyGoalRow [data-goal]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.goal) === state.dailyGoal);
+    });
+    const customInput = document.getElementById('dailyGoalCustomInput');
+    if (customInput) customInput.value = String(state.dailyGoal);
   }
   function applyHanziFont(){
     document.body.classList.remove('hanzi-font-serif', 'hanzi-font-sans', 'hanzi-font-hand');
@@ -89,12 +123,20 @@ export function createPrefsController(){
   return {
     state,
     loadAll(){
-      const savedTheme = readStorage(PREF_KEYS.theme);
-      state.darkMode = savedTheme
-        ? savedTheme === 'dark'
-        : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      state.themeMode = normalizeThemeMode(readStorage(PREF_KEYS.theme));
+      if (!systemThemeMedia && typeof window !== 'undefined' && window.matchMedia) {
+        systemThemeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+        const onSystemChange = () => { if (state.themeMode === 'system') applyTheme(); };
+        if (systemThemeMedia && typeof systemThemeMedia.addEventListener === 'function') {
+          systemThemeMedia.addEventListener('change', onSystemChange);
+        } else if (systemThemeMedia && typeof systemThemeMedia.addListener === 'function') {
+          systemThemeMedia.addListener(onSystemChange);
+        }
+      }
       state.palette = normalizePalette(readStorage(PREF_KEYS.palette));
       state.autoPlaySound = readBoolPref(PREF_KEYS.autoPlaySound, true);
+      state.sfxEnabled = readBoolPref(PREF_KEYS.sfxEnabled, true);
+      state.dailyGoal = normalizeDailyGoal(readStorage(PREF_KEYS.dailyGoal, 20));
       state.hardMode = readBoolPref(PREF_KEYS.hardMode, false);
       state.lookAlikeChoices = readBoolPref(PREF_KEYS.lookAlikeChoices, false);
       state.hanziFont = normalizeHanziFont(readStorage(PREF_KEYS.hanziFont));
@@ -104,14 +146,19 @@ export function createPrefsController(){
       applyTheme();
       applyPalette();
       syncToggleEl('autoPlaySoundToggle', state.autoPlaySound);
+      syncToggleEl('sfxToggle', state.sfxEnabled);
+      applyDailyGoal();
       syncToggleEl('hardModeToggle', state.hardMode);
       syncToggleEl('lookAlikeToggle', state.lookAlikeChoices);
       applyHanziFont();
     },
-    setDarkMode(on){
-      state.darkMode = !!on;
-      writeStorage(PREF_KEYS.theme, state.darkMode ? 'dark' : 'light');
+    setThemeMode(mode){
+      state.themeMode = normalizeThemeMode(mode);
+      writeStorage(PREF_KEYS.theme, state.themeMode);
       applyTheme();
+    },
+    setDarkMode(on){
+      this.setThemeMode(on ? 'dark' : 'light');
     },
     toggleDarkMode(){ this.setDarkMode(!state.darkMode); },
     setPalette(next){
@@ -131,6 +178,11 @@ export function createPrefsController(){
       state.hanziFont = normalizeHanziFont(font);
       writeStorage(PREF_KEYS.hanziFont, state.hanziFont);
       applyHanziFont();
+    },
+    setDailyGoal(goal){
+      state.dailyGoal = normalizeDailyGoal(goal);
+      writeStorage(PREF_KEYS.dailyGoal, state.dailyGoal);
+      applyDailyGoal();
     },
     setWritingInputMode(mode){
       state.writingInputMode = mode === 'type' ? 'type' : 'draw';
@@ -162,9 +214,11 @@ export function createPrefsController(){
     },
     toBackupSettings(){
       return {
-        theme: state.darkMode ? 'dark' : 'light',
+        theme: state.themeMode,
         palette: state.palette,
         autoPlaySound: state.autoPlaySound,
+        sfxEnabled: state.sfxEnabled,
+        dailyGoal: state.dailyGoal,
         hardMode: state.hardMode,
         lookAlikeChoices: state.lookAlikeChoices,
         hanziFont: state.hanziFont,
@@ -174,11 +228,13 @@ export function createPrefsController(){
     },
     applyBackupSettings(s){
       if (!s || typeof s !== 'object') return;
-      if (s.theme === 'dark' || s.theme === 'light') this.setDarkMode(s.theme === 'dark');
+      if (s.theme === 'system' || s.theme === 'dark' || s.theme === 'light') this.setThemeMode(s.theme);
       if (s.palette === 'pastel' || s.palette === 'paper' || s.palette === 'indigo' || s.palette === 'sage') {
         this.setPalette(s.palette);
       }
       if (typeof s.autoPlaySound === 'boolean') this.setBoolPref('autoPlaySound', 'autoPlaySoundToggle', s.autoPlaySound);
+      if (typeof s.sfxEnabled === 'boolean') this.setBoolPref('sfxEnabled', 'sfxToggle', s.sfxEnabled);
+      if (s.dailyGoal !== undefined) this.setDailyGoal(s.dailyGoal);
       if (typeof s.hardMode === 'boolean') this.setBoolPref('hardMode', 'hardModeToggle', s.hardMode);
       if (typeof s.lookAlikeChoices === 'boolean') this.setBoolPref('lookAlikeChoices', 'lookAlikeToggle', s.lookAlikeChoices);
       if (s.hanziFont === 'serif' || s.hanziFont === 'sans' || s.hanziFont === 'hand') this.setHanziFont(s.hanziFont);
