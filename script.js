@@ -1500,13 +1500,14 @@ function renderList(){
     : filtered.length === 0
     ? '<div class="empty-fox-state"><img src="icons/fox/fox-think.png" alt="" aria-hidden="true"><p>No words match your search or filter.</p></div>'
     : null;
+  const orderedFiltered = sortWordsByPinyin(filtered);
   if (view === 'grid') {
-    renderWordGrid(grid, filtered, emptyState, undefined, wordListRenderLimit, () => {
+    renderWordGrid(grid, orderedFiltered, emptyState, undefined, wordListRenderLimit, () => {
       wordListRenderLimit += WORD_LIST_PAGE_SIZE;
       renderList();
     });
   } else {
-    renderWordListRows(box, filtered, emptyState, wordListRenderLimit, () => {
+    renderWordListRows(box, orderedFiltered, emptyState, wordListRenderLimit, () => {
       wordListRenderLimit += WORD_LIST_PAGE_SIZE;
       renderList();
     });
@@ -1525,11 +1526,17 @@ function bindRowActivation(el, onActivate){
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onActivate(); }
   };
 }
+function sortWordsByPinyin(list){
+  return [...list].sort((a, b) =>
+    (a.pDetoned || detone(a.p)).localeCompare(b.pDetoned || detone(b.p))
+    || a.c.localeCompare(b.c)
+  );
+}
 function renderWordListRows(box, filtered, emptyState, limit, onShowMore){
   box.innerHTML = '';
   if (emptyState) { box.innerHTML = emptyState; return; }
   const customIdxByKey = new Map(words.map((w2, i) => [statKey(w2.c, w2.m), i]));
-  const ordered = [...filtered].reverse();
+  const ordered = filtered;
   const visible = limit && ordered.length > limit ? ordered.slice(0, limit) : ordered;
   const frag = document.createDocumentFragment();
   visible.forEach(w => {
@@ -1587,12 +1594,11 @@ function renderWordListRows(box, filtered, emptyState, limit, onShowMore){
   });
 }
 // dense vocabulary-table style view (like a printed HSK word list): pinyin over hanzi, no
-// meaning shown, sorted alphabetically by pinyin instead of insertion order — the point is
-// fast visual scanning, not browsing what's recently changed
+// meaning shown — preserves the exact same order as the companion list view
 function renderWordGrid(grid, filtered, emptyState, fromScreen, limit, onShowMore){
   grid.innerHTML = '';
   if (emptyState) { grid.innerHTML = emptyState; return; }
-  const sorted = [...filtered].sort((a, b) => (a.pDetoned || detone(a.p)).localeCompare(b.pDetoned || detone(b.p)));
+  const sorted = filtered;
   const visible = limit && sorted.length > limit ? sorted.slice(0, limit) : sorted;
   const frag = document.createDocumentFragment();
   visible.forEach(w => {
@@ -1973,14 +1979,14 @@ function renderComponentFamily(){
 
   renderTagFilterRow('familyFilterRow', familyTags, renderComponentFamily);
   const pool = combinedPool().filter(w => familyTags.size === 0 || w.tags.some(t => familyTags.has(t)));
-  const family = wordsWithComponent(piece, pool);
+  const family = sortWordsByPinyin(wordsWithComponent(piece, pool));
   applyWordListView('familyList', 'familyGrid', 'familyViewListBtn', 'familyViewGridBtn');
   const label = document.getElementById('familyCount');
   label.textContent = family.length
     ? `${family.length} word${family.length === 1 ? '' : 's'} using ${piece}`
     : '';
   const emptyState = family.length === 0
-    ? `<div style="padding:16px;color:var(--text-muted);font-size:13px;text-align:center;">No words with ${escapeHTML(piece)} in the selected lists.</div>`
+    ? `<div class="empty-fox-state"><img src="icons/fox/fox-think.png" alt="" aria-hidden="true"><p>No words with ${escapeHTML(piece)} in the selected lists.</p></div>`
     : null;
   renderListOrGrid(family, emptyState, 'familyList', 'familyGrid', 'componentFamily',
     w => buildWordRow(w, null, null, 'componentFamily'));
