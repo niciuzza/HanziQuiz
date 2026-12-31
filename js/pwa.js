@@ -39,6 +39,17 @@ export function detectDeviceTab(ua = (typeof navigator !== 'undefined' ? navigat
   return 'windows';
 }
 
+export function parseBuildFromHtml(html){
+  const m = String(html || '').match(/script\.js\?v=(\d+)/);
+  return m ? m[1] : null;
+}
+
+export function isNewerBuild(currentBuild, remoteBuild){
+  const cur = Number.parseInt(String(currentBuild || ''), 10);
+  const rem = Number.parseInt(String(remoteBuild || ''), 10);
+  return Number.isFinite(cur) && Number.isFinite(rem) && rem > cur;
+}
+
 function buildPlatformGuideHTML(tabId, th){
   if (tabId === 'ios') {
     const shareBadge = `<span class="pwa-share-chip">${IOS_SHARE_SVG} ${th ? 'แชร์ (Share)' : 'Share'}</span>`;
@@ -118,6 +129,7 @@ function buildPlatformGuideHTML(tabId, th){
 }
 
 export function setupPwaController(options = {}){
+  const appBuild = options.appBuild ? String(options.appBuild) : '';
   let deferredPrompt = null;
   let activeTab = detectDeviceTab();
   const installBtns = Array.from(document.querySelectorAll('[data-pwa-install]'));
@@ -125,6 +137,10 @@ export function setupPwaController(options = {}){
   const modalBody = document.getElementById('pwaInstallGuideBody');
   const modalCloseBtn = document.getElementById('pwaInstallCloseBtn');
   const offlineBanner = document.getElementById('offlineBanner');
+  const updateBanner = document.getElementById('pwaUpdateBanner');
+  const updateText = document.getElementById('pwaUpdateText');
+  const updateNowBtn = document.getElementById('pwaUpdateNowBtn');
+  const updateDismissBtn = document.getElementById('pwaUpdateDismissBtn');
 
   function syncInstallButtons(){
     const installed = isStandalonePwa();
@@ -211,6 +227,93 @@ export function setupPwaController(options = {}){
     syncInstallButtons();
   });
 
+  let pendingBuild = null;
+  let dismissedBuild = null;
+  let lastUpdateCheckAt = 0;
+  let updateCheckInFlight = false;
+  const UPDATE_CHECK_COOLDOWN_MS = 5 * 60 * 1000;
+
+  function renderUpdateBanner(){
+    if (!updateBanner || !updateText || !updateNowBtn) return;
+    const show = !!(pendingBuild && pendingBuild !== dismissedBuild);
+    updateBanner.classList.toggle('hidden', !show);
+    if (!show) return;
+    const th = isThaiUI();
+    const hasNum = /^\d+$/.test(String(pendingBuild));
+    updateText.textContent = th
+      ? (hasNum ? `มีเวอร์ชันใหม่ (Build ${pendingBuild}) แล้ว — แตะอัปเดตได้เลย` : 'มีเวอร์ชันใหม่พร้อมใช้งานแล้ว — แตะเพื่ออัปเดต')
+      : (hasNum ? `New version ready (Build ${pendingBuild}) — tap to update` : 'New update ready — tap to refresh');
+    updateNowBtn.textContent = th ? '↻ อัปเดตเลย' : '↻ Update now';
+  }
+
+  async function applyUpdateNow(){
+    if (updateNowBtn) {
+      updateNowBtn.disabled = true;
+      updateNowBtn.textContent = isThaiUI() ? 'กำลังอัปเดต…' : 'Updating…';
+    }
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys();
+        // Keep persistent Google Fonts cache intact while clearing stale app-shell caches
+        await Promise.all(keys.filter((k) => !k.includes('fonts')).map((k) => caches.delete(k)));
+      }
+    } catch (e) {}
+    location.reload();
+  }
+
+  async function checkForUpdate({ force = false } = {}){
+    if (updateCheckInFlight) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    const now = Date.now();
+    if (!force && (now - lastUpdateCheckAt) < UPDATE_CHECK_COOLDOWN_MS) return false;
+    lastUpdateCheckAt = now;
+    updateCheckInFlight = true;
+    try {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistration().then((reg) => {
+          if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+        }).catch(() => {});
+      }
+      if (appBuild && appBuild !== '?' && typeof fetch === 'function') {
+        const res = await fetch('./index.html', { cache: 'no-store' });
+        if (res && res.ok) {
+          const html = await res.text();
+          const remoteBuild = parseBuildFromHtml(html);
+          if (isNewerBuild(appBuild, remoteBuild)) {
+            pendingBuild = remoteBuild;
+            renderUpdateBanner();
+            return true;
+          }
+        }
+      }
+    } catch (e) {}
+    finally {
+      updateCheckInFlight = false;
+    }
+    return false;
+  }
+
+  if (updateNowBtn) updateNowBtn.onclick = () => { applyUpdateNow(); };
+  if (updateDismissBtn) {
+    updateDismissBtn.onclick = () => {
+      dismissedBuild = pendingBuild;
+      renderUpdateBanner();
+    };
+  }
+
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;
+      if (!pendingBuild) pendingBuild = 'latest';
+      renderUpdateBanner();
+    });
+  }
+
   function syncStandaloneClass(){
     try {
       document.documentElement.classList.toggle('is-standalone', isStandalonePwa());
@@ -222,8 +325,14 @@ export function setupPwaController(options = {}){
     const online = typeof navigator === 'undefined' || navigator.onLine !== false;
     offlineBanner.classList.toggle('hidden', online);
   }
-  window.addEventListener('online', syncOnlineStatus);
+  window.addEventListener('online', () => {
+    syncOnlineStatus();
+    checkForUpdate();
+  });
   window.addEventListener('offline', syncOnlineStatus);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdate();
+  });
   if (typeof window !== 'undefined' && window.matchMedia) {
     try {
       const dm = window.matchMedia('(display-mode: standalone)');
@@ -235,6 +344,15 @@ export function setupPwaController(options = {}){
   syncStandaloneClass();
   syncInstallButtons();
   syncOnlineStatus();
+  setTimeout(() => { checkForUpdate(); }, 3500);
 
-  return { syncInstallButtons, syncOnlineStatus, syncStandaloneClass, closeGuideModal };
+  return {
+    syncInstallButtons,
+    syncOnlineStatus,
+    syncStandaloneClass,
+    closeGuideModal,
+    checkForUpdate,
+    applyUpdateNow,
+    refreshUpdateBannerLang: renderUpdateBanner,
+  };
 }

@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isStandalonePwa, detectInstallPlatform, detectDeviceTab } from '../js/pwa.js';
+import {
+  isStandalonePwa, detectInstallPlatform, detectDeviceTab,
+  parseBuildFromHtml, isNewerBuild,
+} from '../js/pwa.js';
 
 describe('PWA install & standalone detection helpers', () => {
   it('detects standalone display-mode and iOS navigator.standalone', () => {
@@ -29,5 +32,15 @@ describe('PWA install & standalone detection helpers', () => {
     assert.equal(detectDeviceTab('Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/124.0'), 'android');
     assert.equal(detectDeviceTab('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) Chrome/124.0'), 'mac');
     assert.equal(detectDeviceTab('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/124.0'), 'windows');
+  });
+
+  it('parses build numbers from index.html and detects newer releases safely', () => {
+    assert.equal(parseBuildFromHtml('<script type="module" src="script.js?v=174"></script>'), '174');
+    assert.equal(parseBuildFromHtml('<html>no script tag</html>'), null);
+    assert.equal(isNewerBuild('174', '175'), true);
+    assert.equal(isNewerBuild('174', '174'), false);
+    assert.equal(isNewerBuild('174', '173'), false);
+    assert.equal(isNewerBuild('?', '175'), false);
+    assert.equal(isNewerBuild('174', null), false);
   });
 });

@@ -62,7 +62,8 @@ const APP_BUILD = (() => {
   } catch (e) { return '?'; }
 })();
 const BUILTIN_LISTS = { HSK1: FULL_HSK1, HSK2: FULL_HSK2, HSK3: FULL_HSK3, HSK4: FULL_HSK4, HSK5: FULL_HSK5, HSK6: FULL_HSK6, ES1: FULL_ES1, ES2: FULL_ES2 };
-const prefs = createPrefsController();
+const prefs = createPrefsController({ onChange: () => notifyCloudMutation() });
+let pwaCtrl = null;
 
 /* ---------- writing input mode & typing check (HanziWriter helpers live in js/writing.js) ---------- */
 function setWritingInputMode(mode){
@@ -3440,7 +3441,6 @@ function refreshActiveScreenForLanguage(){
 document.querySelectorAll('#listenStyleRow [data-listen-style]').forEach((btn) => {
   btn.onclick = () => {
     prefs.setListeningChoiceStyle(btn.dataset.listenStyle);
-    notifyCloudMutation();
     const opts = document.getElementById('options');
     if (screen === 'quiz' && opts && typeof opts._rerenderChoices === 'function' && !opts.classList.contains('hidden')) {
       opts._rerenderChoices();
@@ -3451,6 +3451,7 @@ document.querySelectorAll('#meaningLangRow .mode-switch-btn').forEach((btn) => {
   btn.onclick = () => {
     prefs.setMeaningLang(btn.dataset.meaningLang);
     refreshActiveScreenForLanguage();
+    if (pwaCtrl) pwaCtrl.refreshUpdateBannerLang();
   };
 });
 prefs.setupHanziFontMenu('qFontBtn', 'qFontMenu');
@@ -3560,15 +3561,16 @@ document.getElementById('importBackupInput').onchange = (e) => {
 document.getElementById('checkUpdateBtn').onclick = async () => {
   if (!('serviceWorker' in navigator)) { alert('Updates aren\'t supported in this browser.'); return; }
   if (!navigator.onLine) { alert('You\'re offline — connect to the internet to check for updates.'); return; }
+  if (pwaCtrl) {
+    await pwaCtrl.applyUpdateNow();
+    return;
+  }
   try {
     const regs = await navigator.serviceWorker.getRegistrations();
     await Promise.all(regs.map((r) => r.unregister()));
     const keys = await caches.keys();
-    await Promise.all(keys.map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => !k.includes('fonts')).map((k) => caches.delete(k)));
   } catch (e) {}
-  // force a real network fetch of index.html — with the old service worker gone, this can't
-  // be served from a stale cache anymore. Your word lists, stats and settings (localStorage)
-  // are untouched by any of this.
   location.reload();
 };
 
@@ -3721,7 +3723,10 @@ document.getElementById('cloudDeleteBtn').onclick = () => {
 /* ---------- init ---------- */
 initSpeech();
 bindInteractiveFoxes();
-setupPwaController({ getMeaningLang: () => prefs.state.meaningLang });
+pwaCtrl = setupPwaController({
+  getMeaningLang: () => prefs.state.meaningLang,
+  appBuild: APP_BUILD,
+});
 prefs.loadAll();
 loadStats();
 loadSrs();

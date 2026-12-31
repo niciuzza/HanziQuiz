@@ -80,7 +80,12 @@ export function syncMetaThemeColor(){
   } catch (e) {}
 }
 
-export function createPrefsController(){
+export function createPrefsController(options = {}){
+  const onChange = typeof options.onChange === 'function' ? options.onChange : null;
+  let suppressChange = false;
+  function notifyChange(){
+    if (!suppressChange && onChange) onChange();
+  }
   const state = {
     themeMode: 'system',
     darkMode: false,
@@ -183,6 +188,7 @@ export function createPrefsController(){
       state.themeMode = normalizeThemeMode(mode);
       writeStorage(PREF_KEYS.theme, state.themeMode);
       applyTheme();
+      notifyChange();
     },
     setDarkMode(on){
       this.setThemeMode(on ? 'dark' : 'light');
@@ -192,11 +198,13 @@ export function createPrefsController(){
       state.palette = normalizePalette(next);
       writeStorage(PREF_KEYS.palette, state.palette);
       applyPalette();
+      notifyChange();
     },
     setBoolPref(name, toggleId, value){
       state[name] = !!value;
       writeStorage(PREF_KEYS[name], state[name]);
       syncToggleEl(toggleId, state[name]);
+      notifyChange();
     },
     toggleBoolPref(name, toggleId){
       this.setBoolPref(name, toggleId, !state[name]);
@@ -205,29 +213,35 @@ export function createPrefsController(){
       state.hanziFont = normalizeHanziFont(font);
       writeStorage(PREF_KEYS.hanziFont, state.hanziFont);
       applyHanziFont();
+      notifyChange();
     },
     setMeaningLang(lang){
       state.meaningLang = normalizeMeaningLang(lang);
       writeStorage(PREF_KEYS.meaningLang, state.meaningLang);
       applyMeaningLang();
+      notifyChange();
     },
     setListeningChoiceStyle(style){
       state.listeningChoiceStyle = normalizeListeningStyle(style);
       writeStorage(PREF_KEYS.listeningChoiceStyle, state.listeningChoiceStyle);
       applyListeningStyle();
+      notifyChange();
     },
     setDailyGoal(goal){
       state.dailyGoal = normalizeDailyGoal(goal);
       writeStorage(PREF_KEYS.dailyGoal, state.dailyGoal);
       applyDailyGoal();
+      notifyChange();
     },
     setWritingInputMode(mode){
       state.writingInputMode = mode === 'type' ? 'type' : 'draw';
       writeStorage(PREF_KEYS.writingInputMode, state.writingInputMode);
+      notifyChange();
     },
     setWordListView(mode){
       state.wordListView = mode === 'grid' ? 'grid' : 'list';
       writeStorage(PREF_KEYS.wordListView, state.wordListView);
+      notifyChange();
     },
     setupHanziFontMenu(triggerId, menuId){
       const trigger = document.getElementById(triggerId);
@@ -267,22 +281,27 @@ export function createPrefsController(){
     },
     applyBackupSettings(s){
       if (!s || typeof s !== 'object') return;
-      if (s.theme === 'system' || s.theme === 'dark' || s.theme === 'light') this.setThemeMode(s.theme);
-      if (s.palette === 'pastel' || s.palette === 'paper' || s.palette === 'indigo' || s.palette === 'sage') {
-        this.setPalette(s.palette);
+      suppressChange = true;
+      try {
+        if (s.theme === 'system' || s.theme === 'dark' || s.theme === 'light') this.setThemeMode(s.theme);
+        if (s.palette === 'pastel' || s.palette === 'paper' || s.palette === 'indigo' || s.palette === 'sage') {
+          this.setPalette(s.palette);
+        }
+        if (typeof s.autoPlaySound === 'boolean') this.setBoolPref('autoPlaySound', 'autoPlaySoundToggle', s.autoPlaySound);
+        if (typeof s.sfxEnabled === 'boolean') this.setBoolPref('sfxEnabled', 'sfxToggle', s.sfxEnabled);
+        if (s.dailyGoal !== undefined) this.setDailyGoal(s.dailyGoal);
+        if (typeof s.hardMode === 'boolean') this.setBoolPref('hardMode', 'hardModeToggle', s.hardMode);
+        if (typeof s.lookAlikeChoices === 'boolean') this.setBoolPref('lookAlikeChoices', 'lookAlikeToggle', s.lookAlikeChoices);
+        if (s.hanziFont === 'serif' || s.hanziFont === 'sans' || s.hanziFont === 'hand') this.setHanziFont(s.hanziFont);
+        if (s.meaningLang === 'en' || s.meaningLang === 'th' || s.meaningLang === 'both') this.setMeaningLang(s.meaningLang);
+        if (s.listeningChoiceStyle === 'both' || s.listeningChoiceStyle === 'hanzi' || s.listeningChoiceStyle === 'meaning') {
+          this.setListeningChoiceStyle(s.listeningChoiceStyle);
+        }
+        if (s.writingInputMode === 'draw' || s.writingInputMode === 'type') this.setWritingInputMode(s.writingInputMode);
+        if (s.wordListView === 'list' || s.wordListView === 'grid') this.setWordListView(s.wordListView);
+      } finally {
+        suppressChange = false;
       }
-      if (typeof s.autoPlaySound === 'boolean') this.setBoolPref('autoPlaySound', 'autoPlaySoundToggle', s.autoPlaySound);
-      if (typeof s.sfxEnabled === 'boolean') this.setBoolPref('sfxEnabled', 'sfxToggle', s.sfxEnabled);
-      if (s.dailyGoal !== undefined) this.setDailyGoal(s.dailyGoal);
-      if (typeof s.hardMode === 'boolean') this.setBoolPref('hardMode', 'hardModeToggle', s.hardMode);
-      if (typeof s.lookAlikeChoices === 'boolean') this.setBoolPref('lookAlikeChoices', 'lookAlikeToggle', s.lookAlikeChoices);
-      if (s.hanziFont === 'serif' || s.hanziFont === 'sans' || s.hanziFont === 'hand') this.setHanziFont(s.hanziFont);
-      if (s.meaningLang === 'en' || s.meaningLang === 'th' || s.meaningLang === 'both') this.setMeaningLang(s.meaningLang);
-      if (s.listeningChoiceStyle === 'both' || s.listeningChoiceStyle === 'hanzi' || s.listeningChoiceStyle === 'meaning') {
-        this.setListeningChoiceStyle(s.listeningChoiceStyle);
-      }
-      if (s.writingInputMode === 'draw' || s.writingInputMode === 'type') this.setWritingInputMode(s.writingInputMode);
-      if (s.wordListView === 'list' || s.wordListView === 'grid') this.setWordListView(s.wordListView);
     },
   };
 }

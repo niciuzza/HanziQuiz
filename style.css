@@ -5179,6 +5179,125 @@ body.hanzi-font-hand .option-hanzi{ font-family:'Ma Shan Zheng',cursive; font-we
   line-height:1.35;
 }
 
+/* =====================================================================
+   Build 174 — Unified App-Wide Hanzi Font + PWA Auto-Update Banner
+   ===================================================================== */
+body.hanzi-font-serif{ --hanzi-font:'Noto Serif SC',serif; --hanzi-weight:700; }
+body.hanzi-font-sans{ --hanzi-font:'Noto Sans SC',sans-serif; --hanzi-weight:700; }
+body.hanzi-font-hand{ --hanzi-font:'Ma Shan Zheng',cursive; --hanzi-weight:400; }
+
+/* Bold Chinese character surfaces across Quiz, Flashcards, Decks, Progress, Detail, Reader */
+body :is(
+  .q-main,
+  .hanzi-font-trigger,
+  .option-hanzi,
+  .word-tile,
+  .grid-cell-char,
+  .word-row .char,
+  .char-tile-hanzi,
+  .cb-char,
+  .cb-piece-char,
+  .usage-char,
+  .known-part-sym,
+  .write-slot-pill,
+  .stroke-anim-char.stroke-anim-static,
+  .reader-card-zh,
+  .reader-tok-title,
+  .rpop-zh,
+  .rpop-cb-char
+){
+  font-family:var(--hanzi-font, 'Noto Serif SC', serif);
+  font-weight:var(--hanzi-weight, 700);
+}
+
+/* Regular/medium Chinese reading & preview surfaces (keep Latin .reader-ruby sans-serif) */
+body :is(
+  .reader-token-btn,
+  .reader-plain-tok,
+  .reader-card-snippet,
+  .chapter-card-preview,
+  .hanzi-input
+){
+  font-family:var(--hanzi-font, 'Noto Serif SC', serif);
+}
+body.hanzi-font-hand :is(
+  .reader-token-btn,
+  .reader-plain-tok,
+  .reader-card-snippet,
+  .chapter-card-preview,
+  .hanzi-input
+){
+  font-weight:400;
+}
+
+/* Automatic PWA Update Banner */
+.pwa-update-banner{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:10px 14px;
+  margin-bottom:14px;
+  border-radius:16px;
+  background:var(--mint-soft);
+  border:1.5px solid var(--mint-border);
+  color:var(--mint-soft-text);
+  box-shadow:0 4px 16px rgba(44,34,29,.06);
+}
+.pwa-update-left{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+}
+.pwa-update-fox{
+  width:32px;
+  height:32px;
+  object-fit:contain;
+  flex:none;
+}
+.pwa-update-text{
+  margin:0;
+  font-size:13px;
+  font-weight:600;
+  line-height:1.35;
+}
+.pwa-update-actions{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex:none;
+}
+.pwa-update-btn{
+  padding:7px 13px;
+  border-radius:11px;
+  border:none;
+  background:var(--mint-bg);
+  color:var(--mint-text);
+  font-size:12.5px;
+  font-weight:700;
+  white-space:nowrap;
+  cursor:pointer;
+}
+.pwa-update-btn:hover{ filter:brightness(.96); }
+.pwa-update-close{
+  width:28px;
+  height:28px;
+  padding:0;
+  border-radius:9px;
+  border:1px solid var(--mint-border);
+  background:transparent;
+  color:var(--mint-soft-text);
+  font-size:12px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+}
+@media (max-width:480px){
+  .pwa-update-banner{ flex-wrap:wrap; }
+  .pwa-update-actions{ width:100%; justify-content:flex-end; }
+}
+
 @media (prefers-reduced-motion: reduce){
   *, *::before, *::after{
     animation-duration:0.01ms !important;
