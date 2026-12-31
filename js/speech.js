@@ -143,7 +143,6 @@ export function buildCharTimings(text, rate = 0.85){
   return { starts, totalMs: Math.max(120, t) };
 }
 
-const failedVoiceNames = new Set();
 let voicesBound = false;
 let activeUtterance = null;
 let pendingSpeakTimer = null;
@@ -180,7 +179,7 @@ export function getSpeechStatus(){
   const supported = Boolean(synth && Utterance);
   const voices = supported ? getVoicesSafe() : [];
   const zhVoices = voices.filter((v) => v && normLang(v.lang).startsWith('zh'));
-  const picked = pickMandarinVoice(voices, failedVoiceNames);
+  const picked = pickMandarinVoice(voices);
   return {
     supported,
     totalVoiceCount: voices.length,
@@ -220,7 +219,6 @@ export function initSpeech(){
     if (!voicesBound && typeof synth.addEventListener === 'function') {
       voicesBound = true;
       synth.addEventListener('voiceschanged', () => {
-        failedVoiceNames.clear();
         notifyVoicesUpdated();
       });
     }
@@ -277,6 +275,9 @@ export function speakSegments(segments, options = {}){
   const pollMs = typeof options.pollMs === 'number' ? options.pollMs : 250;
   const chunkGapMs = typeof options.chunkGapMs === 'number' ? options.chunkGapMs : 40;
   const hasProgressCb = typeof options.onCharProgress === 'function';
+  // Exclude a failing voice only within this playback attempt — never permanently blacklist
+  // Tingting across the whole session due to a transient cold-start or rapid tap.
+  const attemptFailedVoices = new Set();
   let segIndex = 0;
 
   const finishAll = (errReason = null) => {
@@ -302,7 +303,7 @@ export function speakSegments(segments, options = {}){
     const seg = list[segIndex];
     const chunkText = String(seg.text || '');
     const voices = getVoicesSafe();
-    const voice = attempt < 2 ? pickMandarinVoice(voices, failedVoiceNames) : null;
+    const voice = attempt < 2 ? pickMandarinVoice(voices, attemptFailedVoices) : null;
 
     const u = new Utterance(chunkText);
     u.lang = (voice && voice.lang) || 'zh-CN';
@@ -383,7 +384,7 @@ export function speakSegments(segments, options = {}){
       clearInterval(endPollTimer);
       endPollTimer = null;
       stopProgressTimer();
-      if (voice && voice.name) failedVoiceNames.add(voice.name);
+      if (voice && voice.name) attemptFailedVoices.add(voice.name);
 
       if (attempt < 2) {
         try { synth.cancel(); } catch (e) {}
@@ -447,7 +448,7 @@ export function speakSegments(segments, options = {}){
         synth.speak(u);
         if (synth.speaking || synth.pending) sawActive = true;
 
-        const timeoutMs = typeof options.watchdogMs === 'number' ? options.watchdogMs : 1200;
+        const timeoutMs = typeof options.watchdogMs === 'number' ? options.watchdogMs : 2200;
         if (pollMs > 0 && !settled) {
           let idleAfterActiveTicks = 0;
           let silentTicks = 0;

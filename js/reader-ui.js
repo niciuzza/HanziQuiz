@@ -16,6 +16,7 @@ import { GRADED_OFFLINE_ARTICLES, CURATED_WIKI_TOPICS } from './reader-articles.
 import { deriveWordStatus, getDeckUnits } from './learning.js';
 import { speak, speakSegments, splitSpeechSentences, stopSpeech } from './speech.js';
 import { getDisplayMeaning, getReaderArticleLocale } from './i18n-th.js';
+import { replayAnim } from './motion.js';
 
 const READER_DECK_ORDER = ['ES1', 'ES2', 'HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6'];
 
@@ -39,12 +40,14 @@ export function createReaderController(deps){
   let slowAudio = true;
   let isSpeakingAll = false;
   let lastScrolledBlock = null;
+  let currentReadingSpan = null;
 
   let popoverState = null; // { token, x, y, placeBelow, pinned }
   let hideTimer = null;
 
   function clearReadingHighlight(){
     lastScrolledBlock = null;
+    currentReadingSpan = null;
     const view = document.getElementById('readerArticleView');
     if (!view) return;
     view.querySelectorAll('.is-speaking-now, .is-spoken-past, .is-reading-para').forEach((el) => {
@@ -52,7 +55,8 @@ export function createReaderController(deps){
     });
   }
 
-  function updateReadingHighlight(blockId, absCharStart, absCharEnd){
+  function updateReadingHighlight(blockId, absCharStart, absCharEnd, { scroll = true } = {}){
+    currentReadingSpan = { blockId, start: absCharStart, end: absCharEnd };
     const view = document.getElementById('readerArticleView');
     if (!view) return;
 
@@ -63,7 +67,7 @@ export function createReaderController(deps){
     const activeRow = view.querySelector(`.reader-para-row[data-block-id="${blockId}"]`);
     if (activeRow) {
       activeRow.classList.add('is-reading-para');
-      if (lastScrolledBlock !== blockId) {
+      if (scroll && lastScrolledBlock !== blockId) {
         lastScrolledBlock = blockId;
         try { activeRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
       }
@@ -191,6 +195,7 @@ export function createReaderController(deps){
     activeArticle = article;
     showTranslation = false;
     render();
+    replayAnim(document.getElementById('readerArticleView'), 'anim-page-enter', 250);
     window.scrollTo(0, 0);
   }
 
@@ -576,7 +581,11 @@ export function createReaderController(deps){
 
     const speedBtn = document.getElementById('readerSpeedBtn');
     speedBtn.textContent = slowAudio ? '0.75×' : '1.0×';
-    speedBtn.onclick = () => { slowAudio = !slowAudio; renderArticleView(); };
+    speedBtn.onclick = () => {
+      if (isSpeakingAll || currentReadingSpan) stopAudio();
+      slowAudio = !slowAudio;
+      renderArticleView();
+    };
 
     const isSaved = deps.getSavedArticles().some((a) => a.id === activeArticle.id);
     const saveBtn = document.getElementById('readerSaveBtn');
@@ -700,6 +709,14 @@ export function createReaderController(deps){
     });
 
     document.getElementById('readerLegend').classList.toggle('hidden', !showHighlights);
+    if (currentReadingSpan) {
+      updateReadingHighlight(
+        currentReadingSpan.blockId,
+        currentReadingSpan.start,
+        currentReadingSpan.end,
+        { scroll: false },
+      );
+    }
   }
 
   function render(){

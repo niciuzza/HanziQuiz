@@ -34,6 +34,9 @@ import {
 import { createCharGridController } from './js/char-grid-ui.js';
 import { createReaderController } from './js/reader-ui.js';
 import { getDisplayMeaning, getThaiMeaning } from './js/i18n-th.js';
+import {
+  replayAnim, spawnConfettiBurst, spawnFloatingScore, bindInteractiveFoxes,
+} from './js/motion.js';
 
 const STORAGE_KEY = 'hsk-vocab-words';
 const STATS_KEY = 'hsk-vocab-stats';
@@ -86,7 +89,10 @@ function submitTypedCharacters(e){
   bumpStat(w.c, w.m, correct ? 'writeCorrect' : 'writeWrong');
   recordActivity();
   if (correct) playCorrectSfx(prefs.state.sfxEnabled);
-  else playSoftMissSfx(prefs.state.sfxEnabled);
+  else {
+    playSoftMissSfx(prefs.state.sfxEnabled);
+    replayAnim(document.getElementById('writeStage'), 'anim-shake', 340);
+  }
   msg.textContent = correct ? '' : `Not quite — you wrote ${input.value.trim()}`;
   msg.classList.toggle('ok', correct);
   flashcardTypeChecked = true;
@@ -1156,6 +1162,7 @@ function loadFlashcardSession(){
 }
 function startFlashcards(pool = learningPool()){
   if (pool.length === 0) return;
+  cancelFlashcardExit();
   flashcardPool = pickRandom(pool, pool.length, null);
   flashcardIndex = 0;
   flashcardRevealed = false;
@@ -1185,6 +1192,8 @@ function renderFlashcard(){
     nextBtn.classList.add('hidden');
     doneBox.classList.remove('hidden');
     playCompleteSfx(prefs.state.sfxEnabled);
+    replayAnim(doneBox.querySelector('.done-fox'), 'anim-fox-hop', 560);
+    spawnConfettiBurst(doneBox);
     if (progressFill) progressFill.style.width = '100%';
     document.getElementById('flashcardDoneText').textContent =
       `You've reviewed all ${flashcardPool.length} word${flashcardPool.length === 1 ? '' : 's'} in this selection.`;
@@ -1372,7 +1381,23 @@ function revealFlashcard(){
   saveFlashcardSession();
   if (flashcardMode !== 'writing') playFlipSfx(prefs.state.sfxEnabled);
   renderFlashcard();
+  if (flashcardMode !== 'writing') {
+    replayAnim(document.getElementById('flashcardCard'), 'anim-card-flip', 340);
+    replayAnim(document.getElementById('flashcardRevealInfo'), 'anim-reveal-up', 220);
+    replayAnim(document.getElementById('flashcardRateSection'), 'anim-reveal-up', 220);
+  } else {
+    replayAnim(document.getElementById('writeRevealCard'), 'anim-reveal-up', 220);
+  }
   if (prefs.state.autoPlaySound) speak(flashcardPool[flashcardIndex].c);
+}
+let flashcardExiting = false;
+let flashcardExitTimer = null;
+function cancelFlashcardExit(){
+  clearTimeout(flashcardExitTimer);
+  flashcardExitTimer = null;
+  flashcardExiting = false;
+  const card = document.getElementById('flashcardCard');
+  if (card) card.classList.remove('card-exit-left', 'card-exit-up', 'card-exit-right');
 }
 function nextFlashcard(){
   flashcardIndex++;
@@ -1380,15 +1405,31 @@ function nextFlashcard(){
   resetFlashcardTyping();
   saveFlashcardSession();
   renderFlashcard();
+  if (flashcardIndex < flashcardPool.length) {
+    const target = flashcardMode === 'writing'
+      ? document.getElementById('writeStage')
+      : document.getElementById('flashcardCard');
+    replayAnim(target, 'anim-card-slide', 260);
+  }
 }
 // a rating button both records the self-assessment (which reschedules the word's next
 // review per the Ebbinghaus-style day intervals) and advances to the next card in one tap
 function rateAndAdvance(rating){
+  if (flashcardExiting || flashcardIndex >= flashcardPool.length) return;
   const w = flashcardPool[flashcardIndex];
   rateFlashcard(w, rating);
   if (rating === 'unknown') playSoftMissSfx(prefs.state.sfxEnabled);
   else playCorrectSfx(prefs.state.sfxEnabled);
-  nextFlashcard();
+  const card = document.getElementById('flashcardCard');
+  const exitCls = rating === 'unknown' ? 'card-exit-left' : rating === 'hesitant' ? 'card-exit-up' : 'card-exit-right';
+  flashcardExiting = true;
+  card.classList.add(exitCls);
+  flashcardExitTimer = setTimeout(() => {
+    flashcardExitTimer = null;
+    card.classList.remove('card-exit-left', 'card-exit-up', 'card-exit-right');
+    flashcardExiting = false;
+    nextFlashcard();
+  }, 170);
 }
 // writing mode uses a plain correct/wrong mark instead of the char mode's SRS rating, tracked
 // in its own writeCorrect/writeWrong fields (see getStats) rather than the quiz correct/wrong
@@ -1405,7 +1446,25 @@ function rateWritingAndAdvance(correct){
 // In writing mode the card is full of things to tap — the boxes that open the writing panel,
 // the pinyin input — so a tap on the card cannot also mean "give up and show me". That mode
 // gets an explicit button instead; character mode keeps the tap it has always had.
-document.getElementById('flashcardCard').onclick = () => { if (flashcardMode !== 'writing') revealFlashcard(); };
+const fcCardEl = document.getElementById('flashcardCard');
+fcCardEl.onclick = () => { if (flashcardMode !== 'writing') revealFlashcard(); };
+let fcTouchStartX = null;
+fcCardEl.addEventListener('touchstart', (e) => {
+  if (flashcardMode !== 'writing' && flashcardRevealed && e.touches && e.touches[0]) {
+    fcTouchStartX = e.touches[0].clientX;
+  }
+}, { passive: true });
+fcCardEl.addEventListener('touchend', (e) => {
+  if (fcTouchStartX === null || !flashcardRevealed || flashcardMode === 'writing') {
+    fcTouchStartX = null;
+    return;
+  }
+  const endX = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : fcTouchStartX;
+  const dx = endX - fcTouchStartX;
+  fcTouchStartX = null;
+  if (dx > 75) rateAndAdvance('instant');
+  else if (dx < -75) rateAndAdvance('unknown');
+}, { passive: true });
 document.getElementById('flashcardRevealBtn').onclick = revealFlashcard;
 document.getElementById('flashcardRateUnknownBtn').onclick = () => rateAndAdvance('unknown');
 document.getElementById('flashcardRateHesitantBtn').onclick = () => rateAndAdvance('hesitant');
@@ -2056,6 +2115,10 @@ function renderProgressTab(){
   btn.onclick = () => {
     activeProgressView = btn.dataset.pview;
     renderProgress();
+    const targetPanel = activeProgressView === 'grid'
+      ? document.getElementById('progressGridView')
+      : document.getElementById('progressOverviewView');
+    replayAnim(targetPanel, 'anim-tab-panel', 240);
   };
 });
 document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
@@ -2402,11 +2465,12 @@ function syncQuizComboUI(){
   pill.classList.toggle('hidden', !show);
   if (show) {
     text.textContent = `🔥 x${quizCombo}`;
-    pill.classList.remove('pop');
-    void pill.offsetWidth;
-    pill.classList.add('pop');
+    replayAnim(pill, 'anim-pop', 300);
   }
 }
+
+let currentQuizChoiceWords = [];
+let currentQuizRequiredWords = [];
 
 function newQuestion(){
   const taggedPool = filteredPool();
@@ -2432,7 +2496,9 @@ function newQuestion(){
   clearTimeout(quizAutoAdvanceTimer);
   quizAutoAdvanceTimer = null;
   const questionBox = document.getElementById('questionBox');
-  questionBox.classList.remove('revealed', 'correct', 'wrong');
+  questionBox.querySelectorAll('.hzq-score-float, .hzq-confetti-host').forEach((n) => n.remove());
+  questionBox.classList.remove('revealed', 'correct', 'wrong', 'anim-correct-pulse', 'anim-shake');
+  replayAnim(questionBox, 'anim-card-slide', 260);
   questionBox.onclick = null;
   const feedback = document.getElementById('feedback');
   feedback.textContent = '';
@@ -2459,6 +2525,7 @@ function newQuestion(){
   // one of its senses, not just `word` — degrades to [word] (today's single-answer behavior)
   // whenever hard mode is off or the character only has one sense in this pool
   const requiredWords = requiredSensesFor(word, pool);
+  currentQuizRequiredWords = requiredWords;
   const isMultiSense = requiredWords.length > 1;
   const selected = new Set(); // statKeys of currently-tapped cells, multi-sense mode only
 
@@ -2588,6 +2655,17 @@ function newQuestion(){
     saveSession();
     if (prefs.state.autoPlaySound) speak(word.c);
     questionBox.classList.add('revealed', outcome === 'correct' ? 'correct' : 'wrong');
+    if (outcome === 'correct') {
+      replayAnim(questionBox, 'anim-correct-pulse', 280);
+      spawnFloatingScore(questionBox, quizCombo >= 3 ? `+1 · ${quizCombo}x combo!` : '+1');
+      if (quizCombo >= 2) spawnConfettiBurst(questionBox);
+    } else {
+      replayAnim(questionBox, 'anim-shake', 340);
+    }
+    replayAnim(feedback, 'anim-reveal-up', 220);
+    replayAnim(document.getElementById('quizMetaList'), 'anim-reveal-up', 220);
+    replayAnim(document.getElementById('quizRevealActions'), 'anim-reveal-up', 220);
+    replayAnim(quizNextBtn, 'anim-reveal-up', 220);
     let advanced = false;
     const advance = () => {
       if (advanced) return;
@@ -2662,6 +2740,7 @@ function newQuestion(){
     return 'correct';
   }
 
+  currentQuizChoiceWords = choiceWords;
   choiceWords.forEach((cw, idx) => {
     const cell = document.createElement('div');
     cell.className = 'option-main';
@@ -2697,6 +2776,11 @@ function newQuestion(){
 
 function renderResults(){
   playCompleteSfx(prefs.state.sfxEnabled);
+  const resultsHero = document.querySelector('#resultsScreen .results-hero');
+  if (resultsHero) {
+    replayAnim(resultsHero.querySelector('.done-fox'), 'anim-fox-hop', 560);
+    if (total > 0 && (score / total) >= 0.7) spawnConfettiBurst(resultsHero);
+  }
   const taggedPool = filteredPool();
   const pool = resolveRoundPool(taggedPool);
   const missed = pool.filter(w => roundMissedKeys.has(statKey(w.c, w.m)));
@@ -2817,6 +2901,7 @@ function showScreen(name, options = {}){
     quizAutoAdvanceTimer = null;
   }
   if (name !== 'flashcards') {
+    cancelFlashcardExit();
     teardownInlineWrite();
   }
   if (name !== 'reader' && readerCtrl) {
@@ -2824,6 +2909,8 @@ function showScreen(name, options = {}){
     readerCtrl.stopAudio();
   }
   SCREENS.forEach(s => document.getElementById(s + 'Screen').classList.toggle('hidden', s !== name));
+  const nextScreenEl = document.getElementById(name + 'Screen');
+  if (name !== screen) replayAnim(nextScreenEl, 'anim-page-enter', 250);
   screen = name;
   const isHub = HUB_SCREENS.has(name);
   const appShell = document.getElementById('appShell');
@@ -3214,10 +3301,18 @@ function refreshActiveScreenForLanguage(){
   if (screen === 'wordDecks') renderList();
   else if (screen === 'wordDetail') renderWordDetail();
   else if (screen === 'flashcards') renderFlashcard();
-  else if (screen === 'myProgress') renderProgressHub();
+  else if (screen === 'myProgress') renderProgress();
   else if (screen === 'reader' && readerCtrl) readerCtrl.render();
   else if (screen === 'results') renderResults();
   else if (screen === 'componentFamily') renderComponentFamily();
+  else if (screen === 'quiz') {
+    document.querySelectorAll('#options .option-meaning').forEach((el, idx) => {
+      if (currentQuizChoiceWords[idx]) el.textContent = displayMeaning(currentQuizChoiceWords[idx]);
+    });
+    document.querySelectorAll('#feedback .feedback-meaning').forEach((el, idx) => {
+      if (currentQuizRequiredWords[idx]) el.textContent = displayMeaning(currentQuizRequiredWords[idx]);
+    });
+  }
 }
 document.querySelectorAll('#meaningLangRow .mode-switch-btn').forEach((btn) => {
   btn.onclick = () => {
@@ -3382,6 +3477,7 @@ const readerCtrl = createReaderController({
 
 /* ---------- init ---------- */
 initSpeech();
+bindInteractiveFoxes();
 setupPwaController();
 prefs.loadAll();
 loadStats();

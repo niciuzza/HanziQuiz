@@ -3,6 +3,7 @@
 import { escapeHTML, statKey } from './quiz-logic.js';
 import { spacedPinyin } from './pinyin.js';
 import { getDisplayMeaning } from './i18n-th.js';
+import { replayAnim } from './motion.js';
 import {
   NEXT_LEARNING_STATUS,
   computeDeckCoverage,
@@ -137,10 +138,17 @@ export function createCharGridController(deps){
       tile.innerHTML = `${badge}`
         + `<span class="char-tile-hanzi${Array.from(w.c).length >= 3 ? ' is-long' : ''}">${escapeHTML(w.c)}</span>`
         + `<span class="char-tile-pinyin">${escapeHTML(spacedPinyin(w.p))}</span>`;
+      const wKey = statKey(w.c, w.m);
+      tile.dataset.wkey = wKey;
       tile.onclick = () => {
         if (quickMarkMode) {
-          deps.setWordStatus(statKey(w.c, w.m), NEXT_LEARNING_STATUS[st]);
+          deps.setWordStatus(wKey, NEXT_LEARNING_STATUS[st]);
           render();
+          const safeKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+            ? CSS.escape(wKey)
+            : wKey.replace(/["\\]/g, '\\$&');
+          const refreshed = document.querySelector(`#charGridMatrix .char-tile[data-wkey="${safeKey}"]`);
+          if (refreshed) replayAnim(refreshed, 'anim-pop-fast', 180);
         } else {
           deps.openWordDetail(w, 'myProgress');
         }

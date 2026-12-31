@@ -4572,3 +4572,240 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
 @media (min-width:960px){
   .speech-toast{ bottom:24px; }
 }
+
+/* =====================================================================
+   Motion Language — Warm Paper & Chibi Fox Tactility
+   Strictly compositor-only (transform, opacity) + crisp settling curves
+   ===================================================================== */
+@keyframes hzq-page-enter{
+  from{ opacity:0; transform:translateY(8px) scale(.992); }
+  to{ opacity:1; transform:translateY(0) scale(1); }
+}
+@keyframes hzq-card-slide{
+  from{ opacity:0; transform:translateX(18px) scale(.985); }
+  to{ opacity:1; transform:translateX(0) scale(1); }
+}
+@keyframes hzq-card-flip{
+  0%{ transform:perspective(1100px) rotateY(0deg) scale(1); }
+  45%{ transform:perspective(1100px) rotateY(-12deg) scale(.985); }
+  100%{ transform:perspective(1100px) rotateY(0deg) scale(1); }
+}
+@keyframes hzq-reveal-up{
+  from{ opacity:0; transform:translateY(10px); }
+  to{ opacity:1; transform:translateY(0); }
+}
+@keyframes hzq-pop{
+  0%{ opacity:0; transform:scale(.84); }
+  65%{ opacity:1; transform:scale(1.06); }
+  100%{ opacity:1; transform:scale(1); }
+}
+@keyframes hzq-pop-fast{
+  from{ opacity:0; transform:scale(.95) translateY(4px); }
+  to{ opacity:1; transform:scale(1) translateY(0); }
+}
+@keyframes hzq-correct-pulse{
+  0%{ transform:scale(1); }
+  45%{ transform:scale(1.028); }
+  100%{ transform:scale(1); }
+}
+@keyframes hzq-shake{
+  0%, 100%{ transform:translateX(0); }
+  20%{ transform:translateX(-6px); }
+  45%{ transform:translateX(5px); }
+  70%{ transform:translateX(-3px); }
+  88%{ transform:translateX(2px); }
+}
+@keyframes hzq-fox-float{
+  0%, 100%{ transform:translateY(0); }
+  50%{ transform:translateY(-4px); }
+}
+@keyframes hzq-fox-hop{
+  0%{ transform:translateY(0) scale(1) rotate(0deg); }
+  28%{ transform:translateY(-10px) scale(1.06) rotate(-4deg); }
+  58%{ transform:translateY(1px) scale(.97) rotate(3deg); }
+  80%{ transform:translateY(-4px) scale(1.02) rotate(-1deg); }
+  100%{ transform:translateY(0) scale(1) rotate(0deg); }
+}
+@keyframes hzq-score-rise{
+  0%{ opacity:0; transform:translate(-50%, 8px) scale(.85); }
+  25%{ opacity:1; transform:translate(-50%, -4px) scale(1.08); }
+  100%{ opacity:0; transform:translate(-50%, -28px) scale(.96); }
+}
+@keyframes hzq-modal-backdrop{
+  from{ opacity:0; }
+  to{ opacity:1; }
+}
+@keyframes hzq-modal-sheet{
+  from{ opacity:0; transform:translateY(20px) scale(.97); }
+  to{ opacity:1; transform:translateY(0) scale(1); }
+}
+@keyframes hzq-confetti-burst{
+  0%{ opacity:1; transform:translate(0, 0) rotate(0deg) scale(1); }
+  100%{ opacity:0; transform:translate(var(--cx, 0px), var(--cy, -80px)) rotate(var(--cr, 240deg)) scale(.5); }
+}
+
+.anim-page-enter{ animation:hzq-page-enter 220ms cubic-bezier(.16, 1, .3, 1) both; }
+.anim-tab-panel{ animation:hzq-page-enter 200ms cubic-bezier(.16, 1, .3, 1) both; }
+.anim-card-slide{ animation:hzq-card-slide 240ms cubic-bezier(.16, 1, .3, 1) both; }
+.anim-card-flip{ animation:hzq-card-flip 320ms cubic-bezier(.16, 1, .3, 1) both; }
+.anim-reveal-up{ animation:hzq-reveal-up 190ms cubic-bezier(.16, 1, .3, 1) both; }
+.anim-pop{ animation:hzq-pop 280ms cubic-bezier(.34, 1.56, .64, 1) both; }
+.anim-pop-fast{ animation:hzq-pop-fast 140ms cubic-bezier(.16, 1, .3, 1) both; }
+.anim-correct-pulse{ animation:hzq-correct-pulse 260ms cubic-bezier(.34, 1.56, .64, 1) both; }
+.anim-shake{ animation:hzq-shake 320ms cubic-bezier(.36, .07, .19, .97) both; }
+.anim-fox-float{ animation:hzq-fox-float 3.4s ease-in-out infinite; }
+.anim-fox-hop{ animation:hzq-fox-hop 520ms cubic-bezier(.34, 1.56, .64, 1) both; }
+.anim-score-rise{ animation:hzq-score-rise 780ms cubic-bezier(.16, 1, .3, 1) forwards; }
+
+/* Flashcard swipe / rate exit transitions */
+.card-exit-left{
+  transform:translateX(-42px) rotate(-4deg) !important;
+  opacity:0 !important;
+  transition:transform 170ms ease-in, opacity 160ms ease-in !important;
+}
+.card-exit-up{
+  transform:translateY(-28px) scale(.96) !important;
+  opacity:0 !important;
+  transition:transform 170ms ease-in, opacity 160ms ease-in !important;
+}
+.card-exit-right{
+  transform:translateX(42px) rotate(4deg) !important;
+  opacity:0 !important;
+  transition:transform 170ms ease-in, opacity 160ms ease-in !important;
+}
+
+/* Confetti & floating +1 score overlays */
+.question-box,
+.results-hero,
+.flashcard-done{
+  position:relative;
+}
+.hzq-confetti-host{
+  pointer-events:none;
+  position:absolute;
+  left:50%;
+  top:42%;
+  z-index:20;
+  width:0;
+  height:0;
+}
+.confetti-piece{
+  position:absolute;
+  display:block;
+  animation:hzq-confetti-burst 850ms cubic-bezier(.16, 1, .3, 1) forwards;
+}
+.hzq-score-float{
+  pointer-events:none;
+  position:absolute;
+  left:50%;
+  top:16px;
+  z-index:20;
+  font-family:'Outfit','Plus Jakarta Sans',sans-serif;
+  font-size:15px;
+  font-weight:800;
+  color:var(--mint-text);
+  white-space:nowrap;
+}
+
+/* Modal & popover entrances */
+.modal-backdrop:not(.hidden){
+  animation:hzq-modal-backdrop 160ms ease-out both;
+}
+.modal-backdrop:not(.hidden) > .modal-card,
+.modal-backdrop:not(.hidden) > .settings-modal-card{
+  animation:hzq-modal-sheet 220ms cubic-bezier(.16, 1, .3, 1) both;
+}
+.reader-popover:not(.hidden){
+  animation:hzq-pop-fast 140ms cubic-bezier(.16, 1, .3, 1) both;
+}
+
+/* Idle float & interactive tap-to-hop on hero/celebration foxes */
+.play-hero-fox{
+  animation:hzq-fox-float 3.4s ease-in-out infinite;
+  cursor:pointer;
+}
+.done-fox, .hero-fox, .modal-fox{
+  cursor:pointer;
+  transition:transform 160ms cubic-bezier(.16, 1, .3, 1);
+}
+.play-hero-fox:hover, .done-fox:hover, .hero-fox:hover{
+  filter:brightness(1.03);
+}
+.play-hero-fox.anim-fox-hop{
+  animation:hzq-fox-hop 520ms cubic-bezier(.34, 1.56, .64, 1) both;
+}
+
+/* Tactile card hover lift + press compression */
+.deck-card,
+.chapter-card,
+.reader-article-card-item,
+.quick-quiz-card,
+.word-card-row,
+.grid-cell,
+.char-tile,
+.option-main{
+  transition:transform 180ms cubic-bezier(.16, 1, .3, 1), border-color 160ms ease, background-color 160ms ease, box-shadow 180ms ease;
+}
+.deck-card:hover,
+.chapter-card:hover,
+.reader-article-card-item:hover,
+.quick-quiz-card:hover,
+.option-main:hover{
+  transform:translateY(-2px);
+}
+.deck-card:active,
+.chapter-card:active,
+.reader-article-card-item:active,
+.quick-quiz-card:active,
+.word-card-row:active,
+.grid-cell:active,
+.char-tile:active,
+.option-main:active{
+  transform:translateY(0) scale(.985);
+}
+
+.primary-btn,
+.outline-btn,
+.mode-switch-btn,
+.fc-rate-btn,
+.sidebar-nav-btn,
+.bottom-nav-btn,
+.icon-btn,
+.smart-review-btn,
+.dont-know-pill{
+  transition:transform 140ms cubic-bezier(.16, 1, .3, 1), background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+}
+.primary-btn:active:not(:disabled),
+.outline-btn:active:not(:disabled),
+.mode-switch-btn:active:not(:disabled),
+.fc-rate-btn:active:not(:disabled),
+.sidebar-nav-btn:active:not(:disabled),
+.bottom-nav-btn:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.smart-review-btn:active:not(:disabled),
+.dont-know-pill:active:not(:disabled){
+  transform:scale(.965);
+}
+
+/* Smooth progress fills & daily goal ring */
+.progress-fill{
+  transition:width 320ms cubic-bezier(.16, 1, .3, 1);
+}
+.goal-ring-fill{
+  transition:stroke-dashoffset 700ms cubic-bezier(.16, 1, .3, 1), stroke 240ms ease;
+}
+.question-box .q-main{
+  transition:transform 200ms cubic-bezier(.16, 1, .3, 1);
+}
+.question-box.correct .q-main{
+  transform:scale(1.05);
+}
+
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{
+    animation-duration:0.01ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:0.01ms !important;
+    scroll-behavior:auto !important;
+  }
+}

@@ -27,6 +27,7 @@ const CORE_ASSETS = [
   './js/speech.js',
   './js/pwa.js',
   './js/sfx.js',
+  './js/motion.js',
   './js/learning.js',
   './js/reader.js',
   './js/reader-articles.js',
