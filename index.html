@@ -2,16 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HanZi Quiz — HSK1 / HSK2 / HSK3 / HSK4 / HSK5 / HSK6 / ES1 / ES2</title>
-<link rel="manifest" href="manifest.json?v=157">
+<link rel="manifest" href="manifest.json?v=158">
 <meta name="theme-color" content="#FAF6F0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="HanZi Quiz">
-<link rel="icon" href="icons/favicon-32.png?v=157" sizes="64x64" type="image/png">
-<link rel="icon" href="icons/icon-192.png?v=157" sizes="192x192" type="image/png">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=157">
+<link rel="icon" href="icons/favicon-32.png?v=158" sizes="64x64" type="image/png">
+<link rel="icon" href="icons/icon-192.png?v=158" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=158">
 <script>
   try {
     var t = localStorage.getItem('hsk-vocab-theme');
@@ -24,14 +24,11 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@500;700&family=Noto+Serif+SC:wght@500;700&family=Ma+Shan+Zheng&display=swap" rel="stylesheet">
-<!-- Bump ?v= whenever style.css / data.js / script.js change, so GitHub Pages'
-     per-file caching can't pair a fresh index.html with a stale, mismatched asset
-     (e.g. a renamed element id) and break the page. -->
-<link rel="stylesheet" href="style.css?v=157">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@500;700&family=Noto+Serif+SC:wght@500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=158">
 </head>
 <body>
-  <!-- Shared icon symbols (avoids repeating inline SVG paths across screens) -->
+  <!-- Shared icon symbols -->
   <svg style="display:none" aria-hidden="true">
     <symbol id="ic-settings" viewBox="0 -960 960 960" fill="currentColor"><path d="m370-80-16-128q-13-5-24.5-12T307-235l-119 50L78-375l103-78q-1-7-1-13.5v-27q0-6.5 1-13.5L78-585l110-190 119 50q11-8 23-15t24-12l16-128h220l16 128q13 5 24.5 12t22.5 15l119-50 110 190-103 78q1 7 1 13.5v27q0 6.5-2 13.5l103 78-110 190-118-50q-11 8-23 15t-24 12L590-80H370Zm70-80h79l14-106q31-8 57.5-23.5T639-327l99 41 39-68-86-65q5-14 7-29.5t2-31.5q0-16-2-31.5t-7-29.5l86-65-39-68-99 42q-22-23-48.5-38.5T533-694l-13-106h-79l-14 106q-31 8-57.5 23.5T321-633l-99-41-39 68 86 64q-5 15-7 30t-2 32q0 16 2 31t7 30l-86 65 39 68 99-42q22 23 48.5 38.5T427-266l13 106Zm42-180q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Zm-2-140Z"/></symbol>
     <symbol id="ic-list" viewBox="0 -960 960 960" fill="currentColor"><path d="M120-120v-80h720v80H120Zm0-320v-80h720v80H120Zm0-320v-80h720v80H120Z"/></symbol>
@@ -45,10 +42,10 @@
     <!-- ============ DESKTOP LEFT SIDEBAR (visible >= 960px on hub screens) ============ -->
     <aside class="sidebar-nav" id="sidebarNav" aria-label="Main navigation">
       <div class="sidebar-brand">
-        <img class="sidebar-brand-icon" src="icons/favicon-32.png?v=157" alt="" aria-hidden="true">
+        <img class="sidebar-brand-fox" src="icons/fox/fox-peek.png" alt="" aria-hidden="true">
         <div class="sidebar-brand-copy">
           <span class="sidebar-brand-title">HanZi Quiz</span>
-          <span class="sidebar-brand-sub">HSK · ES Studio</span>
+          <span class="sidebar-brand-sub">ES1–2 · HSK 1–6</span>
         </div>
       </div>
 
@@ -60,6 +57,10 @@
         <button class="sidebar-nav-btn" data-nav="learningHome" id="sideChaptersBtn">
           <img class="bottom-nav-icon" src="icons/fox/fox-nav-learning.png" alt="" aria-hidden="true">
           <span>Chapters</span>
+        </button>
+        <button class="sidebar-nav-btn" data-nav="reader" id="sideReaderBtn">
+          <img class="bottom-nav-icon" src="icons/fox/fox-read.png" alt="" aria-hidden="true">
+          <span>Reader</span>
         </button>
         <button class="sidebar-nav-btn" data-nav="wordDecks" id="sideDecksBtn">
           <img class="bottom-nav-icon" src="icons/fox/fox-nav-decks.png" alt="" aria-hidden="true">
@@ -83,476 +84,730 @@
       </div>
     </aside>
 
-    <main class="app" id="appMain">
+    <div class="main-column">
+      <!-- ============ MOBILE COMPACT TOP BAR (< 960px on hub screens) ============ -->
+      <header class="mobile-top-bar" id="mobileTopBar">
+        <button type="button" class="mobile-brand-btn" id="mobileBrandBtn">
+          <img class="mobile-brand-fox" src="icons/fox/fox-peek.png" alt="" aria-hidden="true">
+          <span class="sidebar-brand-title">HanZi Quiz</span>
+        </button>
+        <div class="mobile-top-actions">
+          <button type="button" class="icon-btn hidden" data-pwa-install id="homeInstallBtn" aria-label="Install app" title="Install app"><svg aria-hidden="true" width="18" height="18"><use href="#ic-install"/></svg></button>
+          <button type="button" class="icon-btn" id="homeSettingsBtn" aria-label="Settings"><svg aria-hidden="true" width="19" height="19"><use href="#ic-settings"/></svg></button>
+        </div>
+      </header>
 
-      <!-- ============ OFFLINE STATUS BANNER ============ -->
-      <div class="offline-banner hidden" id="offlineBanner" role="status" aria-live="polite">
-        <img class="offline-banner-fox" src="icons/fox/fox-oops.png" alt="" aria-hidden="true">
-        <span class="offline-banner-text"><b>Offline mode</b> — Quiz, Flashcards &amp; Decks work normally. Stroke animations need internet.</span>
+      <!-- ============ COMPACT FULL-WIDTH RESUME QUIZ STRIP (all hub tabs) ============ -->
+      <div class="resume-strip hidden" id="resumeStrip" role="region" aria-label="Unfinished quiz round">
+        <div class="resume-strip-inner">
+          <p class="resume-strip-text" id="resumeStripText">Unfinished round</p>
+          <div class="resume-strip-actions">
+            <button type="button" class="resume-strip-btn" id="resumeStripBtn">▶ Resume</button>
+            <button type="button" class="resume-strip-close" id="resumeStripDiscardBtn" aria-label="Discard unfinished quiz">✕</button>
+          </div>
+        </div>
       </div>
 
-      <!-- ============ PLAY (ACTION-FIRST HOME) ============ -->
-      <section id="homeScreen">
-        <div class="hero-banner hero-peach">
-          <div class="hero-banner-copy">
-            <h1>HanZi Quiz</h1>
-            <p class="hero-subtitle">Guess the meaning, hear the pronunciation</p>
-          </div>
-          <img class="hero-fox" src="icons/fox/fox-tab-quiz.png" alt="" aria-hidden="true">
-          <div class="hero-top-actions">
-            <button class="icon-btn hero-install-btn hidden" data-pwa-install id="homeInstallBtn" aria-label="Install app" title="Install app"><svg aria-hidden="true" width="18" height="18"><use href="#ic-install"/></svg></button>
-            <button class="icon-btn hero-settings-btn" id="homeSettingsBtn" aria-label="Settings"><svg aria-hidden="true" width="19" height="19"><use href="#ic-settings"/></svg></button>
-          </div>
+      <main class="app" id="appMain">
+
+        <!-- ============ OFFLINE STATUS BANNER ============ -->
+        <div class="offline-banner hidden" id="offlineBanner" role="status" aria-live="polite">
+          <img class="offline-banner-fox" src="icons/fox/fox-oops.png" alt="" aria-hidden="true">
+          <span class="offline-banner-text"><b>Offline mode</b> — Quiz, Flashcards, Decks &amp; Saved Reader work normally. Wikipedia &amp; stroke animations need internet.</span>
         </div>
 
-        <div class="hub-grid-home">
-          <div class="hub-col-main">
-            <!-- Action-First Dashboard: Daily Goal Ring + Streak + Review Due + Quick Quiz -->
-            <div class="action-first-card">
-              <div class="goal-strip">
-                <div class="goal-ring-wrap" aria-label="Daily goal progress">
-                  <svg class="goal-ring-svg" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
-                    <circle class="goal-ring-track" cx="32" cy="32" r="26" />
-                    <circle class="goal-ring-fill" id="dailyGoalRingFill" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36" />
-                  </svg>
-                  <span class="goal-ring-value" id="dailyGoalRingText">0/20</span>
-                </div>
-                <div class="goal-strip-copy">
-                  <div class="goal-strip-top">
-                    <span class="goal-strip-title" id="dailyGoalTitle">Today's Goal</span>
-                    <span class="checkin-pill pill-streak" id="homeStreakPill">🔥 0d</span>
+        <!-- ============ PLAY (AI STUDIO 2-COLUMN ACTION-FIRST HOME) ============ -->
+        <section id="homeScreen">
+          <div class="hub-grid-home">
+            <div class="hub-col-main">
+              <!-- AI Studio Clean Daily Hero Card -->
+              <div class="action-first-card play-hero-card">
+                <div class="play-hero-top">
+                  <div class="play-hero-copy">
+                    <p class="play-hero-kicker" id="quickQuizScopeText">Today's practice · HSK1</p>
+                    <h1 class="play-hero-title" id="dailyGoalTitle">Ready for a quick session?</h1>
+                    <p class="play-hero-desc" id="dailyGoalSub">Guess meanings, hear native tones, flip spaced-repetition cards, or practice stroke order.</p>
                   </div>
-                  <p class="goal-strip-sub" id="dailyGoalSub">Play 20 words to hit today's goal</p>
+                  <img class="play-hero-fox" id="playHeroFox" src="icons/fox/fox-tab-quiz.png" alt="" aria-hidden="true">
                 </div>
-              </div>
 
-              <div class="quick-quiz-block">
-                <div class="quick-quiz-head">
-                  <span class="section-label" style="margin:0;">Quick Quiz (1 tap)</span>
-                  <span class="quick-quiz-scope" id="quickQuizScopeText">HSK1</span>
-                </div>
-                <div class="quick-quiz-row">
-                  <button type="button" class="quick-quiz-btn" data-quick-quiz="5">⚡ 5 words</button>
-                  <button type="button" class="quick-quiz-btn" data-quick-quiz="10">⚡ 10 words</button>
-                  <button type="button" class="quick-quiz-btn" data-quick-quiz="20">⚡ 20 words</button>
-                </div>
-              </div>
+                <!-- Inline Metrics Strip: Daily Goal Ring + Streak + Learning + Known -->
+                <div class="goal-strip play-metrics-strip">
+                  <div class="goal-ring-group">
+                    <div class="goal-ring-wrap" aria-label="Daily goal progress">
+                      <svg class="goal-ring-svg" viewBox="0 0 64 64" width="60" height="60" aria-hidden="true">
+                        <circle class="goal-ring-track" cx="32" cy="32" r="26" />
+                        <circle class="goal-ring-fill" id="dailyGoalRingFill" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36" />
+                      </svg>
+                      <span class="goal-ring-value" id="dailyGoalRingText">0%</span>
+                    </div>
+                    <div class="goal-ring-meta">
+                      <span class="goal-metric-label">Daily goal</span>
+                      <span class="goal-metric-num" id="dailyGoalFraction">0 / 20</span>
+                    </div>
+                  </div>
 
-              <div class="action-cta-row">
-                <button id="homeReviewDueBtn" class="primary-btn pastel-mint-btn" disabled>✓ All caught up</button>
-                <button id="resumeBtn" class="primary-btn pastel-peach-btn hidden">Resume round</button>
-              </div>
-            </div>
-
-            <p class="section-label">Word lists</p>
-            <div class="deck-card-grid" id="tagFilterRow"></div>
-          </div>
-
-          <div class="hub-col-side">
-            <div class="setup-card sticky-side-card">
-              <p class="setup-card-heading">Custom Quiz</p>
-              <p class="section-label">Topics (optional)</p>
-              <div class="topic-filter-box" id="topicFilterBox">
-                <div class="topic-chips" id="topicChips"></div>
-                <select id="topicSelect"></select>
-              </div>
-
-              <p class="section-label">How many words to play?</p>
-              <div class="tag-filter-row" id="roundSizeRow"></div>
-
-              <p class="pool-count" id="poolCount"></p>
-              <button id="startBtn" class="primary-btn pastel-peach-btn">▶ Start Custom Quiz</button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ============ CHAPTERS (LEARNING MODE) ============ -->
-      <section id="learningHomeScreen" class="hidden">
-        <div class="hero-banner hero-mint">
-          <div class="hero-banner-copy">
-            <h1>Chapters</h1>
-            <p class="hero-subtitle">Review chapter by chapter, in the book's order</p>
-          </div>
-          <img class="hero-fox" src="icons/fox/fox-tab-learning.png" alt="" aria-hidden="true">
-          <button class="icon-btn hero-settings-btn" id="learningSettingsBtn" aria-label="Settings"><svg aria-hidden="true" width="19" height="19"><use href="#ic-settings"/></svg></button>
-        </div>
-
-        <div class="hub-grid-home">
-          <div class="hub-col-main">
-            <p class="section-label">Pick a textbook or list</p>
-            <div class="deck-card-grid" id="learningListRow"></div>
-          </div>
-
-          <div class="hub-col-side">
-            <div class="setup-card sticky-side-card">
-              <div id="learningChapterSection" class="hidden">
-                <p class="section-label">Pick chapter(s)</p>
-                <div class="topic-filter-box" id="learningChapterFilterBox">
-                  <div class="topic-chips" id="learningChapterChips"></div>
-                  <select id="learningChapterSelect"></select>
-                </div>
-                <div class="settings-menu" style="margin-bottom:12px;">
-                  <div class="settings-menu-item">
-                    <span>Include all chapters before this one too</span>
-                    <button class="toggle-switch" id="learningCumulativeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
+                  <div class="goal-mini-metrics">
+                    <div class="goal-metric-item">
+                      <span class="goal-metric-label">Streak</span>
+                      <span class="goal-metric-num" id="homeStreakPill">🔥 0d</span>
+                    </div>
+                    <div class="goal-metric-sep" aria-hidden="true"></div>
+                    <div class="goal-metric-item">
+                      <span class="goal-metric-label">Learning</span>
+                      <span class="goal-metric-num is-amber" id="homeLearningCount">0</span>
+                    </div>
+                    <div class="goal-metric-sep" aria-hidden="true"></div>
+                    <div class="goal-metric-item">
+                      <span class="goal-metric-label">Known</span>
+                      <span class="goal-metric-num is-mint" id="homeKnownCount">0</span>
+                    </div>
                   </div>
                 </div>
+
+                <!-- Primary 1-Tap CTA + Smart Review -->
+                <div class="action-cta-row">
+                  <button id="startBtn" class="primary-btn">▶ Start Quiz (10)</button>
+                  <button id="homeReviewDueBtn" class="outline-btn smart-review-btn">🗂️ Quick 10 Flashcards</button>
+                </div>
+                <button id="resumeBtn" class="outline-btn hidden" style="margin-top:8px;">Resume round</button>
               </div>
 
-              <p class="pool-count" id="learningPoolCount"></p>
-
-              <div class="learning-primary-actions" style="margin-top:14px;">
-                <button id="learningStartBtn" class="primary-btn pastel-peach-btn" disabled>Flashcards</button>
-                <button id="learningWritingBtn" class="primary-btn pastel-mint-btn" disabled>✍️ Write</button>
-              </div>
-              <div class="learning-secondary-actions">
-                <button id="learningReviewDueBtn" class="outline-btn" disabled>⏰ Review due words</button>
-                <button id="learningQuizBtn" class="outline-btn" disabled>▶ Quiz these words</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ============ LEARNING MODE: FLASHCARDS & INLINE WRITE (Focused Center Column) ============ -->
-      <section id="flashcardsScreen" class="focus-screen hidden">
-        <div class="screen-header-between">
-          <div class="quiz-header-left">
-            <button class="icon-btn" id="flashcardBackBtn" aria-label="Back">←</button>
-            <span class="progress-pos" id="flashcardPositionText"></span>
-          </div>
-          <div class="fc-header-badges" id="flashcardTags"></div>
-        </div>
-        <div class="progress-track fc-progress-track"><div class="progress-fill" id="flashcardProgressFill"></div></div>
-
-        <!-- READ-MODE FLASHCARD -->
-        <div class="question-box detail-card flashcard-card" id="flashcardCard">
-          <div class="card-actions-top">
-            <div class="hanzi-font-picker" id="flashcardFontPicker">
-              <button class="hanzi-font-trigger" id="flashcardFontBtn" aria-label="Change character font">我</button>
-              <div class="hanzi-font-menu hidden" id="flashcardFontMenu">
-                <button class="hanzi-font-option font-serif" data-font="serif">我</button>
-                <button class="hanzi-font-option font-sans" data-font="sans">我</button>
-                <button class="hanzi-font-option font-hand" data-font="hand">我</button>
+              <!-- 3 Quick Study Mode Launchers (AI Studio style) -->
+              <div class="mode-launcher-grid">
+                <button type="button" class="mode-launcher-card" id="homeQuickFlashcardsBtn">
+                  <div class="mode-launcher-top">
+                    <span class="mode-launcher-badge tile-peach">🗂️</span>
+                    <img class="mode-launcher-fox" src="icons/fox/fox-read.png" alt="" aria-hidden="true">
+                  </div>
+                  <span class="mode-launcher-title">Flashcards</span>
+                  <span class="mode-launcher-sub">Flip cards &amp; rate memory with spaced repetition.</span>
+                </button>
+                <button type="button" class="mode-launcher-card" id="homeQuickWriteBtn">
+                  <div class="mode-launcher-top">
+                    <span class="mode-launcher-badge tile-mint">✍️</span>
+                    <img class="mode-launcher-fox" src="icons/fox/fox-brush.png" alt="" aria-hidden="true">
+                  </div>
+                  <span class="mode-launcher-title">Brush Write</span>
+                  <span class="mode-launcher-sub">Draw stroke-by-stroke on the 米字格 grid or type.</span>
+                </button>
+                <button type="button" class="mode-launcher-card" id="homeQuickSprintBtn" data-quick-quiz="5">
+                  <div class="mode-launcher-top">
+                    <span class="mode-launcher-badge tile-butter">✨</span>
+                    <img class="mode-launcher-fox" src="icons/fox/fox-wave.png" alt="" aria-hidden="true">
+                  </div>
+                  <span class="mode-launcher-title">1-Min Sprint</span>
+                  <span class="mode-launcher-sub">Fast 5-word warm-up to keep your streak alive.</span>
+                </button>
               </div>
             </div>
-            <button class="detail-speak-btn" id="flashcardSpeakBtn" aria-label="play audio">🔊</button>
-          </div>
-          <div class="q-main" id="flashcardChar">-</div>
-          <p class="flashcard-disambig hidden" id="flashcardDisambig"></p>
-          <div id="flashcardRevealInfo" class="hidden">
-            <p class="detail-pinyin" id="flashcardPinyin"></p>
-            <p class="detail-meaning" id="flashcardMeaning"></p>
-          </div>
-          <div class="fc-flip-cta" id="flashcardFlipCta">
-            <img class="fc-flip-fox" src="icons/fox/fox-peek.png" alt="" aria-hidden="true">
-            <span class="fc-flip-pill">↻ Tap to Flip</span>
-          </div>
-        </div>
 
-        <!-- INLINE WRITE-MODE STAGE -->
-        <div class="write-stage hidden" id="writeStage">
-          <div class="write-prompt-card" id="writePromptCard">
-            <div class="write-prompt-copy">
-              <p class="write-prompt-pinyin" id="writePromptPinyin"></p>
-              <p class="write-prompt-meaning" id="writePromptMeaning"></p>
-              <p class="flashcard-disambig hidden" id="writePromptDisambig"></p>
-            </div>
-            <div class="write-prompt-actions">
-              <button type="button" class="icon-btn" id="flashcardInputModeBtn" aria-label="Switch to typing characters">⌨️</button>
-              <button type="button" class="icon-btn" id="writeSpeakBtn" aria-label="play audio">🔊</button>
-            </div>
-          </div>
+            <!-- Right Column: AI Studio Customize Session Card -->
+            <div class="hub-col-side">
+              <div class="setup-card sticky-side-card">
+                <div class="setup-card-head">
+                  <p class="setup-card-heading">Customize session</p>
+                  <span class="pool-count-mono" id="poolCount">0 words ready</span>
+                </div>
 
-          <div class="write-char-slots hidden" id="writeCharSlots"></div>
+                <p class="section-label">Word lists</p>
+                <div class="deck-card-grid ai-deck-grid" id="tagFilterRow"></div>
 
-          <div class="write-canvas-card" id="writeCanvasCard">
-            <div class="write-canvas-toolbar" id="writeCanvasToolbar">
-              <span class="write-canvas-status" id="writeCanvasStatus">Draw the character</span>
-              <button type="button" class="writing-preview-btn" id="writePreviewBtn">👁 Preview</button>
-            </div>
-            <div class="write-canvas-box" id="writeCanvasBox"></div>
-            <img class="write-fox-brush" src="icons/fox/fox-brush.png" alt="" aria-hidden="true">
-          </div>
+                <p class="section-label" style="margin-top:16px;">Words per session</p>
+                <div class="round-size-segmented" id="roundSizeRow"></div>
 
-          <form class="writing-type-form hidden" id="flashcardTypeForm">
-            <input id="flashcardTypeInput" class="writing-type-input hanzi-input" placeholder="Type the characters…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-            <button type="submit" class="primary-btn pastel-peach-btn writing-type-submit">Check</button>
-            <p class="writing-type-msg" id="flashcardTypeMsg"></p>
-          </form>
-
-          <div class="write-reveal-card hidden" id="writeRevealCard">
-            <div class="write-reveal-head">
-              <span class="section-label" style="margin:0;">Stroke order</span>
-              <div class="stroke-anim-controls hidden" id="flashcardStrokeControls">
-                <button class="stroke-control-btn" id="flashcardStrokeReplayBtn" aria-label="Replay animation">↻</button>
-                <div class="stroke-speed-toggle">
-                  <button class="stroke-speed-btn active" id="flashcardSpeed1xBtn" data-speed="1">1x</button>
-                  <button class="stroke-speed-btn" id="flashcardSpeed2xBtn" data-speed="2">2x</button>
+                <p class="section-label" style="margin-top:16px;">Topic focus (optional)</p>
+                <div class="topic-filter-box" id="topicFilterBox">
+                  <div class="topic-chips" id="topicChips"></div>
+                  <select id="topicSelect"></select>
                 </div>
               </div>
             </div>
-            <div class="stroke-anim-container" id="flashcardStrokeAnim"></div>
-            <div class="write-offline-fallback hidden" id="writeOfflineFallback">
-              <div class="q-main" id="writeFallbackChar"></div>
-              <p class="detail-pinyin" id="writeFallbackPinyin"></p>
-              <p class="detail-meaning" id="writeFallbackMeaning"></p>
+          </div>
+        </section>
+
+        <!-- ============ CHAPTERS (AI STUDIO CLEAN HEADER + ROADMAP GRID) ============ -->
+        <section id="learningHomeScreen" class="hidden">
+          <div class="page-header">
+            <div class="page-header-left">
+              <img class="page-header-fox" src="icons/fox/fox-tab-learning.png" alt="" aria-hidden="true">
+              <div>
+                <h1 class="page-header-title">Chapters &amp; Units</h1>
+                <p class="page-header-sub">Study step-by-step in textbook order with Read, Flashcards, Write, or Quiz.</p>
+              </div>
+            </div>
+            <div class="chapters-cum-wrap">
+              <span>Include earlier chapters</span>
+              <button class="toggle-switch" id="learningCumulativeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
             </div>
           </div>
-        </div>
 
-        <p class="flashcard-hint hidden" id="flashcardRevealHint"></p>
+          <div class="chapters-toolbar">
+            <div class="chapters-deck-tabs" id="learningListRow"></div>
+          </div>
 
-        <!-- Thumb-zone bottom action dock -->
-        <div class="thumb-action-dock" id="flashcardThumbDock">
-          <button class="outline-btn flashcard-reveal-btn hidden" id="flashcardRevealBtn">Show the answer</button>
-          <button class="primary-btn pastel-peach-btn flashcard-reveal-btn hidden" id="flashcardNextBtn">Next word →</button>
+          <div class="chapter-roadmap-grid" id="learningChapterGrid"></div>
 
-          <div class="fc-rate-section hidden" id="flashcardRateSection">
-            <p class="fc-rate-prompt">How well did you know this?</p>
-            <div class="flashcard-rate-row" id="flashcardRateRow">
-              <button id="flashcardRateUnknownBtn" class="flashcard-rate-btn rate-unknown"><img class="rate-fox-icon" src="icons/fox/fox-rate-unknown.png" alt="" aria-hidden="true"><span>Didn't know</span></button>
-              <button id="flashcardRateHesitantBtn" class="flashcard-rate-btn rate-hesitant"><img class="rate-fox-icon" src="icons/fox/fox-rate-hesitant.png" alt="" aria-hidden="true"><span>Hesitated</span></button>
-              <button id="flashcardRateInstantBtn" class="flashcard-rate-btn rate-instant"><img class="rate-fox-icon" src="icons/fox/fox-rate-instant.png" alt="" aria-hidden="true"><span>Instant</span></button>
+          <!-- Sticky Bottom Action Bar -->
+          <div class="chapters-sticky-bar" id="chaptersStickyBar">
+            <div class="chapters-sticky-info">
+              <span class="chapters-sticky-label" id="learningSelectionLabel">ES1 · Ch 1</span>
+              <span class="chapters-sticky-count" id="learningPoolCount">0 words selected</span>
+            </div>
+            <div class="chapters-sticky-actions">
+              <button id="learningReadBtn" class="primary-btn pastel-peach-btn" disabled>📖 Read</button>
+              <button id="learningStartBtn" class="outline-btn" disabled>🗂️ Flashcards</button>
+              <button id="learningWritingBtn" class="primary-btn pastel-mint-btn" disabled>✍️ Write</button>
+              <button id="learningQuizBtn" class="outline-btn" disabled>▶ Quiz</button>
+              <button id="learningReviewDueBtn" class="outline-btn hidden" disabled>⏰ Due</button>
             </div>
           </div>
-          <div class="flashcard-rate-row hidden" id="flashcardWritingRateRow">
-            <button id="flashcardWritingWrongBtn" class="flashcard-rate-btn rate-unknown">Got it wrong</button>
-            <button id="flashcardWritingCorrectBtn" class="flashcard-rate-btn rate-instant">Wrote it correctly</button>
-          </div>
-        </div>
+        </section>
 
-        <div class="flashcard-done hidden" id="flashcardDone">
-          <img class="done-fox" src="icons/fox/fox-cheer.png" alt="" aria-hidden="true">
-          <p id="flashcardDoneText"></p>
+        <!-- ============ INTERACTIVE READER (TAB 3) ============ -->
+        <section id="readerScreen" class="hidden">
+          <!-- LIBRARY VIEW -->
+          <div id="readerLibraryView">
+            <div class="page-header">
+              <div class="page-header-left">
+                <img class="page-header-fox" src="icons/fox/fox-read.png" alt="" aria-hidden="true">
+                <div>
+                  <h1 class="page-header-title">Interactive Reader</h1>
+                  <p class="page-header-sub">Hover or tap any Chinese word for pinyin, meaning, notes &amp; radicals.</p>
+                </div>
+              </div>
+              <div class="reader-chapter-controls">
+                <select id="readerDeckSelect" class="reader-select" aria-label="Select deck for highlights"></select>
+                <select id="readerChapterSelect" class="reader-select" aria-label="Select chapter for highlights"></select>
+                <label class="overlap-toggle reader-upto-label">
+                  <input type="checkbox" id="readerUpToToggle">
+                  Up to ch.
+                </label>
+              </div>
+            </div>
+
+            <div class="reader-context-bar">
+              <div class="mode-switch reader-source-switch" id="readerSourceTabs">
+                <button type="button" class="mode-switch-btn active" data-rsource="saved">Graded &amp; Saved</button>
+                <button type="button" class="mode-switch-btn" data-rsource="wiki">Wikipedia 中文</button>
+              </div>
+              <div class="reader-level-filters" id="readerLevelFilterRow">
+                <button type="button" class="reader-topic-chip active" data-rlevel="all">All</button>
+                <button type="button" class="reader-topic-chip" data-rlevel="ES1">ES 1</button>
+                <button type="button" class="reader-topic-chip" data-rlevel="ES2">ES 2</button>
+                <button type="button" class="reader-topic-chip" data-rlevel="HSK1">HSK 1</button>
+                <button type="button" class="reader-topic-chip" data-rlevel="HSK2">HSK 2</button>
+                <button type="button" class="reader-topic-chip" data-rlevel="HSK3">HSK 3–4</button>
+                <button type="button" class="reader-topic-chip" data-rlevel="saved">My Saved</button>
+              </div>
+            </div>
+
+            <!-- Paste Custom Chinese Passage Panel -->
+            <div class="reader-panel-card" id="readerPasteCard">
+              <div class="reader-panel-head">
+                <div>
+                  <p class="reader-panel-title">Paste any Chinese passage (offline)</p>
+                  <p class="reader-panel-sub">Paste an ES1/ES2 textbook dialogue, article, or chat message to read with tap pinyin &amp; coverage.</p>
+                </div>
+                <button type="button" class="primary-btn pastel-peach-btn reader-inline-cta" id="readerPasteToggleBtn">📋 Paste text</button>
+              </div>
+              <form class="reader-paste-form hidden" id="readerPasteForm">
+                <input id="readerPasteTitle" placeholder="Article title (optional)">
+                <textarea id="readerPasteBody" rows="4" placeholder="Paste Simplified Chinese text here… e.g. 今天天气很好，我和朋友去公园。"></textarea>
+                <div class="reader-paste-actions">
+                  <button type="submit" class="primary-btn pastel-mint-btn reader-inline-cta">Open in Reader</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Wikipedia Search Panel -->
+            <div class="reader-panel-card hidden" id="readerWikiCard">
+              <form class="reader-wiki-form" id="readerWikiForm">
+                <input id="readerWikiInput" type="search" placeholder="Search Chinese topic (e.g. 北京, 饺子, 熊猫)…">
+                <button type="submit" class="primary-btn pastel-peach-btn reader-inline-cta" id="readerWikiSearchBtn">Search</button>
+              </form>
+              <div class="reader-wiki-topics" id="readerWikiTopics"></div>
+            </div>
+
+            <p class="section-label" id="readerLibraryHint">Starter &amp; saved articles · tap a card to open full reader</p>
+            <div class="reader-status-box hidden" id="readerStatusBox"></div>
+            <div class="reader-article-grid" id="readerArticleGrid"></div>
+          </div>
+
+          <!-- FULL-PAGE ARTICLE READER VIEW -->
+          <div id="readerArticleView" class="focus-screen reader-article-view hidden">
+            <div class="screen-header-between">
+              <button type="button" class="outline-btn reader-back-pill" id="readerBackBtn">← Back to list</button>
+              <div class="reader-pager" id="readerPager">
+                <span class="progress-pos" id="readerPositionText"></span>
+                <button type="button" class="icon-btn" id="readerPrevBtn" aria-label="Previous article">‹</button>
+                <button type="button" class="icon-btn" id="readerNextBtn" aria-label="Next article">›</button>
+              </div>
+            </div>
+
+            <article class="reader-article-card">
+              <div class="reader-article-header">
+                <div class="reader-meta-row">
+                  <span class="reader-source-meta" id="readerSourceMeta"></span>
+                  <div class="reader-audio-controls">
+                    <button type="button" class="primary-btn pastel-peach-btn reader-mini-cta" id="readerSpeakAllBtn">🔊 Listen</button>
+                    <button type="button" class="outline-btn reader-mini-pill" id="readerSpeedBtn" title="Toggle reading speed">0.75×</button>
+                    <button type="button" class="outline-btn reader-mini-pill" id="readerSaveBtn">🔖 Save</button>
+                  </div>
+                </div>
+
+                <h2 class="reader-title-tokens" id="readerTitleTokens"></h2>
+                <p class="reader-english-title" id="readerEnglishTitle"></p>
+                <p class="reader-article-intro hidden" id="readerArticleIntro"></p>
+
+                <!-- Live Reading Coverage Bar -->
+                <div class="reader-coverage-box" id="readerCoverageBox">
+                  <div class="reader-coverage-top">
+                    <span class="reader-coverage-stats" id="readerCoverageStats"></span>
+                    <span class="reader-coverage-chapter" id="readerCoverageChapter"></span>
+                  </div>
+                  <div class="coverage-bar-track">
+                    <div class="coverage-bar-known" id="readerCovKnownFill"></div>
+                    <div class="coverage-bar-learning" id="readerCovLearningFill"></div>
+                  </div>
+                  <div class="reader-coverage-actions">
+                    <button type="button" class="outline-btn reader-mini-pill" id="readerQuizWordsBtn">▶ Quiz words</button>
+                    <button type="button" class="outline-btn reader-mini-pill" id="readerFlashcardWordsBtn">🗂️ Flashcards</button>
+                    <button type="button" class="outline-btn reader-mini-pill hidden" id="readerMarkNewLearningBtn">Mark new → Learning</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Reading Controls Toolbar -->
+              <div class="reader-controls-bar">
+                <div class="reader-control-group">
+                  <span class="reader-control-label">Pinyin:</span>
+                  <div class="mode-switch reader-compact-switch" id="readerPinyinModeRow">
+                    <button type="button" class="mode-switch-btn active" data-rpinyin="hover">Hover</button>
+                    <button type="button" class="mode-switch-btn" data-rpinyin="unknown">New/Learn</button>
+                    <button type="button" class="mode-switch-btn" data-rpinyin="all">All</button>
+                  </div>
+                </div>
+                <div class="reader-control-group">
+                  <button type="button" class="outline-btn reader-mini-pill active" id="readerHighlightsBtn">Highlights</button>
+                  <button type="button" class="outline-btn reader-mini-pill hidden" id="readerTranslationBtn">Translation</button>
+                  <div class="mode-switch reader-compact-switch" id="readerFontSizeRow">
+                    <button type="button" class="mode-switch-btn" data-rsize="sm">S</button>
+                    <button type="button" class="mode-switch-btn active" data-rsize="md">M</button>
+                    <button type="button" class="mode-switch-btn" data-rsize="lg">L</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Tokenized Paragraphs -->
+              <div class="reader-paragraphs" id="readerParagraphs"></div>
+
+              <div class="reader-legend" id="readerLegend">
+                <span class="reader-legend-item"><span class="rl-swatch rl-chapter"></span>In selected chapter</span>
+                <span class="reader-legend-item"><span class="rl-swatch rl-learning"></span>Learning</span>
+                <span class="reader-legend-item"><span class="rl-swatch rl-new"></span>New</span>
+                <span class="reader-legend-tip">Hover or tap any word for pinyin, meaning &amp; breakdown.</span>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ============ LEARNING MODE: FLASHCARDS & INLINE WRITE ============ -->
+        <section id="flashcardsScreen" class="focus-screen hidden">
+          <div class="screen-header-between">
+            <div class="quiz-header-left">
+              <button class="icon-btn" id="flashcardBackBtn" aria-label="Back">←</button>
+              <span class="progress-pos" id="flashcardPositionText"></span>
+            </div>
+            <div class="fc-header-badges" id="flashcardTags"></div>
+          </div>
+          <div class="progress-track fc-progress-track"><div class="progress-fill" id="flashcardProgressFill"></div></div>
+
+          <!-- READ-MODE FLASHCARD -->
+          <div class="question-box detail-card flashcard-card" id="flashcardCard">
+            <div class="card-actions-top">
+              <div class="hanzi-font-picker" id="flashcardFontPicker">
+                <button class="hanzi-font-trigger" id="flashcardFontBtn" aria-label="Change character font">我</button>
+                <div class="hanzi-font-menu hidden" id="flashcardFontMenu">
+                  <button class="hanzi-font-option font-serif" data-font="serif">我</button>
+                  <button class="hanzi-font-option font-sans" data-font="sans">我</button>
+                  <button class="hanzi-font-option font-hand" data-font="hand">我</button>
+                </div>
+              </div>
+              <button class="detail-speak-btn" id="flashcardSpeakBtn" aria-label="play audio">🔊</button>
+            </div>
+            <div class="q-main" id="flashcardChar">-</div>
+            <p class="flashcard-disambig hidden" id="flashcardDisambig"></p>
+            <div id="flashcardRevealInfo" class="hidden">
+              <p class="detail-pinyin" id="flashcardPinyin"></p>
+              <p class="detail-meaning" id="flashcardMeaning"></p>
+              <div class="known-parts-strip hidden" id="flashcardKnownParts"></div>
+              <div class="inline-note-area" id="flashcardNoteArea">
+                <button type="button" class="inline-note-trigger" id="flashcardNoteBtn">📝 + Add memory note</button>
+                <div class="inline-note-editor hidden" id="flashcardNoteEditor">
+                  <input id="flashcardNoteInput" placeholder="Write a memory cue (Thai or English)…">
+                  <button type="button" class="primary-btn pastel-peach-btn inline-note-save" id="flashcardNoteSaveBtn">Save</button>
+                </div>
+              </div>
+            </div>
+            <div class="fc-flip-cta" id="flashcardFlipCta">
+              <img class="fc-flip-fox" src="icons/fox/fox-peek.png" alt="" aria-hidden="true">
+              <span class="fc-flip-pill">↻ Tap to Flip</span>
+            </div>
+          </div>
+
+          <!-- INLINE WRITE-MODE STAGE -->
+          <div class="write-stage hidden" id="writeStage">
+            <div class="write-prompt-card" id="writePromptCard">
+              <div class="write-prompt-copy">
+                <p class="write-prompt-pinyin" id="writePromptPinyin"></p>
+                <p class="write-prompt-meaning" id="writePromptMeaning"></p>
+                <p class="flashcard-disambig hidden" id="writePromptDisambig"></p>
+              </div>
+              <div class="write-prompt-actions">
+                <button type="button" class="icon-btn" id="flashcardInputModeBtn" aria-label="Switch to typing characters">⌨️</button>
+                <button type="button" class="icon-btn" id="writeSpeakBtn" aria-label="play audio">🔊</button>
+              </div>
+            </div>
+
+            <div class="write-char-slots hidden" id="writeCharSlots"></div>
+
+            <div class="write-canvas-card" id="writeCanvasCard">
+              <div class="write-canvas-toolbar" id="writeCanvasToolbar">
+                <span class="write-canvas-status" id="writeCanvasStatus">Draw the character</span>
+                <button type="button" class="writing-preview-btn" id="writePreviewBtn">👁 Preview</button>
+              </div>
+              <div class="write-canvas-box" id="writeCanvasBox"></div>
+              <img class="write-fox-brush" src="icons/fox/fox-brush.png" alt="" aria-hidden="true">
+            </div>
+
+            <form class="writing-type-form hidden" id="flashcardTypeForm">
+              <input id="flashcardTypeInput" class="writing-type-input hanzi-input" placeholder="Type the characters…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+              <button type="submit" class="primary-btn pastel-peach-btn writing-type-submit">Check</button>
+              <p class="writing-type-msg" id="flashcardTypeMsg"></p>
+            </form>
+
+            <div class="write-reveal-card hidden" id="writeRevealCard">
+              <div class="write-reveal-head">
+                <span class="section-label" style="margin:0;">Stroke order</span>
+                <div class="stroke-anim-controls hidden" id="flashcardStrokeControls">
+                  <button class="stroke-control-btn" id="flashcardStrokeReplayBtn" aria-label="Replay animation">↻</button>
+                  <div class="stroke-speed-toggle">
+                    <button class="stroke-speed-btn active" id="flashcardSpeed1xBtn" data-speed="1">1x</button>
+                    <button class="stroke-speed-btn" id="flashcardSpeed2xBtn" data-speed="2">2x</button>
+                  </div>
+                </div>
+              </div>
+              <div class="stroke-anim-container" id="flashcardStrokeAnim"></div>
+              <div class="write-offline-fallback hidden" id="writeOfflineFallback">
+                <div class="q-main" id="writeFallbackChar"></div>
+                <p class="detail-pinyin" id="writeFallbackPinyin"></p>
+                <p class="detail-meaning" id="writeFallbackMeaning"></p>
+              </div>
+              <p class="note-pill-display hidden" id="writeNoteDisplay"></p>
+            </div>
+          </div>
+
+          <p class="flashcard-hint hidden" id="flashcardRevealHint"></p>
+
+          <!-- Thumb-zone bottom action dock -->
+          <div class="thumb-action-dock" id="flashcardThumbDock">
+            <button class="outline-btn flashcard-reveal-btn hidden" id="flashcardRevealBtn">Show the answer</button>
+            <button class="primary-btn pastel-peach-btn flashcard-reveal-btn hidden" id="flashcardNextBtn">Next word →</button>
+
+            <div class="fc-rate-section hidden" id="flashcardRateSection">
+              <p class="fc-rate-prompt">How well did you know this?</p>
+              <div class="flashcard-rate-row" id="flashcardRateRow">
+                <button id="flashcardRateUnknownBtn" class="flashcard-rate-btn rate-unknown"><img class="rate-fox-icon" src="icons/fox/fox-rate-unknown.png" alt="" aria-hidden="true"><span>Didn't know</span></button>
+                <button id="flashcardRateHesitantBtn" class="flashcard-rate-btn rate-hesitant"><img class="rate-fox-icon" src="icons/fox/fox-rate-hesitant.png" alt="" aria-hidden="true"><span>Hesitated</span></button>
+                <button id="flashcardRateInstantBtn" class="flashcard-rate-btn rate-instant"><img class="rate-fox-icon" src="icons/fox/fox-rate-instant.png" alt="" aria-hidden="true"><span>Instant</span></button>
+              </div>
+            </div>
+            <div class="flashcard-rate-row hidden" id="flashcardWritingRateRow">
+              <button id="flashcardWritingWrongBtn" class="flashcard-rate-btn rate-unknown">Got it wrong</button>
+              <button id="flashcardWritingCorrectBtn" class="flashcard-rate-btn rate-instant">Wrote it correctly</button>
+            </div>
+          </div>
+
+          <div class="flashcard-done hidden" id="flashcardDone">
+            <img class="done-fox" src="icons/fox/fox-cheer.png" alt="" aria-hidden="true">
+            <p id="flashcardDoneText"></p>
+            <div class="results-actions">
+              <button id="flashcardMarkLearnedBtn" class="primary-btn pastel-mint-btn hidden"></button>
+              <button id="flashcardRestartBtn" class="primary-btn pastel-peach-btn">Review again</button>
+              <button id="flashcardBackToPickerBtn" class="outline-btn">Back</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ QUIZ ============ -->
+        <section id="quizScreen" class="focus-screen hidden">
+          <div class="screen-header-between">
+            <div class="quiz-header-left">
+              <button class="icon-btn" id="quizExitBtn" aria-label="Exit quiz">←</button>
+              <div class="quiz-score-pill">⭐ Score <span id="scoreOut">0</span></div>
+              <div class="quiz-combo-pill hidden" id="quizComboPill" aria-live="polite">
+                <img class="combo-fox-mini" src="icons/fox/fox-combo.png" alt="" aria-hidden="true">
+                <span id="quizComboText">🔥 x2</span>
+              </div>
+            </div>
+            <div class="quiz-header-right">
+              <span class="progress-pos-pill" id="quizPositionText"></span>
+              <button class="icon-btn" id="quizSettingsBtn" aria-label="Settings"><svg aria-hidden="true" width="19" height="19"><use href="#ic-settings"/></svg></button>
+            </div>
+          </div>
+
+          <div class="quiz-progress-row">
+            <div class="progress-track"><div class="progress-fill" id="quizProgressFill"></div></div>
+          </div>
+
+          <div class="question-box" id="questionBox">
+            <div class="q-tags" id="qTags"></div>
+            <div class="card-actions-top">
+              <div class="hanzi-font-picker">
+                <button class="hanzi-font-trigger" id="qFontBtn" aria-label="Change character font">我</button>
+                <div class="hanzi-font-menu hidden" id="qFontMenu">
+                  <button class="hanzi-font-option font-serif" data-font="serif">我</button>
+                  <button class="hanzi-font-option font-sans" data-font="sans">我</button>
+                  <button class="hanzi-font-option font-hand" data-font="hand">我</button>
+                </div>
+              </div>
+            </div>
+            <div class="q-main" id="qMain">-</div>
+            <p class="hint-text hidden" id="hintText"></p>
+            <div class="known-parts-strip hidden" id="quizKnownParts"></div>
+            <p class="note-pill-display hidden" id="quizNoteDisplay"></p>
+            <p class="multi-select-hint hidden" id="multiSelectHint"></p>
+            <p class="feedback" id="feedback"></p>
+            <div class="quiz-reveal-actions hidden" id="quizRevealActions">
+              <span class="quiz-reveal-tip" id="quizRevealTip">Tap Next or press Enter for next</span>
+              <div class="quiz-reveal-btns">
+                <button type="button" class="quiz-detail-btn" id="quizNoteBtn">📝 Note</button>
+                <button type="button" class="quiz-detail-btn" id="quizWordDetailBtn">Word details ›</button>
+              </div>
+            </div>
+            <div class="inline-note-editor hidden" id="quizNoteEditor">
+              <input id="quizNoteInput" placeholder="Write a memory cue (Thai or English)…">
+              <button type="button" class="primary-btn pastel-peach-btn inline-note-save" id="quizNoteSaveBtn">Save</button>
+            </div>
+            <button class="hint-btn" id="hintBtn">Hint 💡</button>
+          </div>
+
+          <div class="detail-meta-list hidden" id="quizMetaList"></div>
+
+          <div class="options" id="options"></div>
+
+          <!-- Thumb-zone bottom dock -->
+          <div class="thumb-action-dock" id="quizThumbDock">
+            <button id="submitAnswerBtn" class="primary-btn pastel-peach-btn submit-answer-btn hidden">Submit</button>
+            <div class="dont-know-wrap" id="dontKnowWrap">
+              <button id="dontKnowBtn" class="dont-know-pill">I don't know</button>
+              <img class="dont-know-fox" src="icons/fox/fox-dont-know.png" alt="" aria-hidden="true">
+            </div>
+            <button id="quizNextBtn" class="primary-btn pastel-peach-btn hidden">Next word →</button>
+          </div>
+        </section>
+
+        <!-- ============ RESULTS ============ -->
+        <section id="resultsScreen" class="focus-screen hidden">
+          <div class="results-hero">
+            <img class="done-fox" src="icons/fox/fox-cheer.png" alt="" aria-hidden="true">
+            <p class="results-label">Round complete!</p>
+            <p class="results-combo-note hidden" id="resultsBestCombo"></p>
+          </div>
+          <div class="score-circle" id="scoreCircle">
+            <span class="score-num" id="resultScore">0</span><span class="score-circle-total" id="resultTotal">/0</span>
+          </div>
+          <div class="results-missed">
+            <p class="section-label" id="missedTitle">Missed this round</p>
+            <div class="word-list" id="missedList"></div>
+          </div>
           <div class="results-actions">
-            <button id="flashcardMarkLearnedBtn" class="primary-btn pastel-mint-btn hidden"></button>
-            <button id="flashcardRestartBtn" class="primary-btn pastel-peach-btn">Review again</button>
-            <button id="flashcardBackToPickerBtn" class="outline-btn">Back</button>
+            <button id="playAgainBtn" class="primary-btn pastel-peach-btn">Play Again</button>
+            <button id="newRoundBtn" class="outline-btn">Back to Play</button>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- ============ QUIZ (Focused Center Column) ============ -->
-      <section id="quizScreen" class="focus-screen hidden">
-        <div class="screen-header-between">
-          <div class="quiz-header-left">
-            <button class="icon-btn" id="quizExitBtn" aria-label="Exit quiz">←</button>
-            <div class="quiz-score-pill">⭐ Score <span id="scoreOut">0</span></div>
-            <div class="quiz-combo-pill hidden" id="quizComboPill" aria-live="polite">
-              <img class="combo-fox-mini" src="icons/fox/fox-combo.png" alt="" aria-hidden="true">
-              <span id="quizComboText">🔥 x2</span>
+        <!-- ============ SETTINGS (AI Studio Modal Dialog) ============ -->
+        <section id="settingsScreen" class="modal-backdrop settings-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+          <div class="settings-modal-card" id="settingsModalCard">
+            <div class="settings-modal-head">
+              <div>
+                <h2 class="settings-modal-title" id="settingsModalTitle">Settings</h2>
+                <p class="settings-modal-sub">Appearance, quiz rules, and offline backup</p>
+              </div>
+              <button type="button" class="icon-btn settings-close-btn" id="settingsBackBtn" aria-label="Close settings">✕</button>
             </div>
-          </div>
-          <div class="quiz-header-right">
-            <span class="progress-pos-pill" id="quizPositionText"></span>
-            <button class="icon-btn" id="quizSettingsBtn" aria-label="Settings"><svg aria-hidden="true" width="19" height="19"><use href="#ic-settings"/></svg></button>
-          </div>
-        </div>
 
-        <div class="quiz-progress-row">
-          <div class="progress-track"><div class="progress-fill" id="quizProgressFill"></div></div>
-        </div>
+            <!-- Highlighted PWA Install Card -->
+            <button type="button" class="settings-pwa-card hidden" data-pwa-install id="settingsInstallBtn">
+              <div class="settings-pwa-copy">
+                <span class="settings-pwa-title">Install HanZi Quiz PWA</span>
+                <span class="settings-pwa-sub">Add to your Home Screen or Mac Dock for full-screen offline study.</span>
+              </div>
+              <span class="settings-pwa-cta">⬇ Install App</span>
+            </button>
 
-        <div class="question-box" id="questionBox">
-          <div class="q-tags" id="qTags"></div>
-          <div class="card-actions-top">
-            <div class="hanzi-font-picker">
-              <button class="hanzi-font-trigger" id="qFontBtn" aria-label="Change character font">我</button>
-              <div class="hanzi-font-menu hidden" id="qFontMenu">
-                <button class="hanzi-font-option font-serif" data-font="serif">我</button>
-                <button class="hanzi-font-option font-sans" data-font="sans">我</button>
-                <button class="hanzi-font-option font-hand" data-font="hand">我</button>
+            <!-- Group 1: Appearance & Goal -->
+            <div class="settings-group">
+              <div class="settings-inline-row">
+                <div class="settings-row-copy">
+                  <p class="settings-row-title">Appearance</p>
+                  <p class="settings-row-sub">Follow system, or pick Light / Dark</p>
+                </div>
+                <div class="mode-switch settings-compact-switch" id="themeModeRow">
+                  <button type="button" class="mode-switch-btn" data-theme-mode="system">Auto</button>
+                  <button type="button" class="mode-switch-btn" data-theme-mode="light">☀️ Light</button>
+                  <button type="button" class="mode-switch-btn" data-theme-mode="dark">🌙 Dark</button>
+                </div>
+              </div>
+
+              <div class="settings-block">
+                <p class="settings-row-title">Color theme</p>
+                <div class="settings-choice-grid cols-3" id="paletteRow">
+                  <button type="button" class="mode-switch-btn settings-choice-card" data-palette="pastel">Pastel</button>
+                  <button type="button" class="mode-switch-btn settings-choice-card" data-palette="indigo">Indigo</button>
+                  <button type="button" class="mode-switch-btn settings-choice-card" data-palette="sage">Sage</button>
+                </div>
+              </div>
+
+              <div class="settings-block">
+                <p class="settings-row-title">Character font</p>
+                <div class="settings-choice-grid cols-3" id="hanziFontRow">
+                  <button type="button" class="mode-switch-btn settings-choice-card" data-font="serif">Serif · 宋体</button>
+                  <button type="button" class="mode-switch-btn settings-choice-card" data-font="sans">Sans · 黑体</button>
+                  <button type="button" class="mode-switch-btn settings-choice-card" data-font="hand">Brush · 楷体</button>
+                </div>
+              </div>
+
+              <div class="settings-block">
+                <div class="settings-goal-head">
+                  <p class="settings-row-title">Daily word goal</p>
+                  <div class="daily-goal-custom-row">
+                    <label for="dailyGoalCustomInput" class="daily-goal-custom-label">Custom:</label>
+                    <input type="number" id="dailyGoalCustomInput" class="daily-goal-custom-input" min="1" max="500" step="1" inputmode="numeric" aria-label="Custom daily goal">
+                    <span class="daily-goal-custom-unit">/ day</span>
+                  </div>
+                </div>
+                <div class="settings-choice-grid cols-4" id="dailyGoalRow">
+                  <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="10">10</button>
+                  <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="20">20</button>
+                  <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="30">30</button>
+                  <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="50">50</button>
+                </div>
               </div>
             </div>
-          </div>
-          <div class="q-main" id="qMain">-</div>
-          <p class="hint-text hidden" id="hintText"></p>
-          <p class="multi-select-hint hidden" id="multiSelectHint"></p>
-          <p class="feedback" id="feedback"></p>
-          <div class="quiz-reveal-actions hidden" id="quizRevealActions">
-            <span class="quiz-reveal-tip" id="quizRevealTip">Tap card or press Enter for next</span>
-            <button type="button" class="quiz-detail-btn" id="quizWordDetailBtn">Word details ›</button>
-          </div>
-          <button class="hint-btn" id="hintBtn">Hint 💡</button>
-        </div>
 
-        <div class="detail-meta-list hidden" id="quizMetaList"></div>
-
-        <div class="options" id="options"></div>
-
-        <!-- Thumb-zone bottom dock for Submit / I don't know / Next -->
-        <div class="thumb-action-dock" id="quizThumbDock">
-          <button id="submitAnswerBtn" class="primary-btn pastel-peach-btn submit-answer-btn hidden">Submit</button>
-          <div class="dont-know-wrap" id="dontKnowWrap">
-            <button id="dontKnowBtn" class="dont-know-pill">I don't know</button>
-            <img class="dont-know-fox" src="icons/fox/fox-dont-know.png" alt="" aria-hidden="true">
-          </div>
-          <button id="quizNextBtn" class="primary-btn pastel-peach-btn hidden">Next word →</button>
-        </div>
-      </section>
-
-      <!-- ============ RESULTS ============ -->
-      <section id="resultsScreen" class="focus-screen hidden">
-        <div class="results-hero">
-          <img class="done-fox" src="icons/fox/fox-cheer.png" alt="" aria-hidden="true">
-          <p class="results-label">Round complete!</p>
-          <p class="results-combo-note hidden" id="resultsBestCombo"></p>
-        </div>
-        <div class="score-circle" id="scoreCircle">
-          <span class="score-num" id="resultScore">0</span><span class="score-circle-total" id="resultTotal">/0</span>
-        </div>
-        <div class="results-missed">
-          <p class="section-label" id="missedTitle">Missed this round</p>
-          <div class="word-list" id="missedList"></div>
-        </div>
-        <div class="results-actions">
-          <button id="playAgainBtn" class="primary-btn pastel-peach-btn">Play Again</button>
-          <button id="newRoundBtn" class="outline-btn">Back to Play</button>
-        </div>
-      </section>
-
-      <!-- ============ SETTINGS (menu) ============ -->
-      <section id="settingsScreen" class="focus-screen hidden">
-        <div class="screen-header-back">
-          <button class="icon-btn" id="settingsBackBtn" aria-label="Back">←</button>
-          <span class="screen-title">Settings</span>
-        </div>
-
-        <div class="settings-menu">
-          <button class="settings-menu-item hidden" data-pwa-install id="settingsInstallBtn">
-            <span>Install HanZi Quiz app</span>
-            <span class="menu-chevron">›</span>
-          </button>
-          <button class="settings-menu-item" id="openChapterProgressBtn">
-            <span>Chapter progress</span>
-            <span class="menu-chevron">›</span>
-          </button>
-          <div class="settings-menu-item settings-menu-item-stack">
-            <span>Daily goal (words / day)</span>
-            <div class="mode-switch" id="dailyGoalRow">
-              <button class="mode-switch-btn" data-goal="10">10</button>
-              <button class="mode-switch-btn" data-goal="20">20</button>
-              <button class="mode-switch-btn" data-goal="30">30</button>
-              <button class="mode-switch-btn" data-goal="50">50</button>
+            <!-- Group 2: Quiz & Audio Toggles -->
+            <div class="settings-group settings-group-divided">
+              <div class="settings-toggle-row">
+                <div class="settings-row-copy">
+                  <p class="settings-row-title">Auto-play Mandarin audio</p>
+                  <p class="settings-row-sub">Pronounce characters automatically after answering or flipping.</p>
+                </div>
+                <button type="button" class="toggle-switch" id="autoPlaySoundToggle" role="switch" aria-checked="true"><span class="toggle-knob"></span></button>
+              </div>
+              <div class="settings-toggle-row">
+                <div class="settings-row-copy">
+                  <p class="settings-row-title">Gentle sound effects (SFX)</p>
+                  <p class="settings-row-sub">Soft chimes for correct answers, combos, and round completion.</p>
+                </div>
+                <button type="button" class="toggle-switch" id="sfxToggle" role="switch" aria-checked="true"><span class="toggle-knob"></span></button>
+              </div>
+              <div class="settings-toggle-row">
+                <div class="settings-row-copy">
+                  <p class="settings-row-title">Look-alike distractors</p>
+                  <p class="settings-row-sub">Pick choices that share a component for deeper recognition.</p>
+                </div>
+                <button type="button" class="toggle-switch" id="lookAlikeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
+              </div>
+              <div class="settings-toggle-row">
+                <div class="settings-row-copy">
+                  <p class="settings-row-title">Hard mode (multi-meaning)</p>
+                  <p class="settings-row-sub">Require selecting all senses for polyphonic characters.</p>
+                </div>
+                <button type="button" class="toggle-switch" id="hardModeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
+              </div>
+              <button type="button" class="settings-action-row" id="openChapterProgressBtn">
+                <div class="settings-row-copy">
+                  <p class="settings-row-title">Chapter progress</p>
+                  <p class="settings-row-sub">Mark chapters studied to scope SRS "Review due" queue.</p>
+                </div>
+                <span class="menu-chevron">›</span>
+              </button>
             </div>
-            <div class="daily-goal-custom-row">
-              <label for="dailyGoalCustomInput" class="daily-goal-custom-label">Custom:</label>
-              <input type="number" id="dailyGoalCustomInput" class="daily-goal-custom-input" min="1" max="500" step="1" inputmode="numeric" aria-label="Custom daily goal">
-              <span class="daily-goal-custom-unit">words / day</span>
+
+            <!-- Group 3: Backup & Data -->
+            <div class="settings-group settings-group-divided">
+              <p class="settings-row-title">Backup &amp; data</p>
+              <div class="settings-backup-grid">
+                <button type="button" class="settings-util-card" id="exportBackupBtn">⬇ Export JSON</button>
+                <button type="button" class="settings-util-card" id="importBackupBtn">⬆ Import JSON</button>
+              </div>
+              <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden">
+              <button type="button" class="settings-util-card settings-update-btn" id="checkUpdateBtn">↻ Check for updates</button>
+              <button type="button" class="app-version-footer" id="appVersionBtn"></button>
             </div>
           </div>
-          <div class="settings-menu-item settings-menu-item-stack">
-            <span>Appearance</span>
-            <div class="mode-switch" id="themeModeRow">
-              <button class="mode-switch-btn" data-theme-mode="system">System</button>
-              <button class="mode-switch-btn" data-theme-mode="light">Light</button>
-              <button class="mode-switch-btn" data-theme-mode="dark">Dark</button>
+        </section>
+
+        <!-- ============ CHAPTER PROGRESS ============ -->
+        <section id="chapterProgressScreen" class="focus-screen hidden">
+          <div class="screen-header-back">
+            <button class="icon-btn" id="chapterProgressBackBtn" aria-label="Back">←</button>
+            <span class="screen-title">Chapter progress</span>
+          </div>
+          <p class="section-label" style="margin-bottom:14px; font-weight:500;">Mark which chapter you've actually studied through for each list. "Review due" pulls from chapters marked here — browsing any chapter in Chapters stays unrestricted.</p>
+          <div id="chapterProgressList"></div>
+        </section>
+
+        <!-- ============ WORD DECKS (AI STUDIO CLEAN FULL-WIDTH LAYOUT) ============ -->
+        <section id="wordDecksScreen" class="hidden">
+          <div class="page-header">
+            <div class="page-header-left">
+              <img class="page-header-fox" src="icons/fox/fox-tab-decks.png" alt="" aria-hidden="true">
+              <div>
+                <h1 class="page-header-title">Vocabulary Decks</h1>
+                <p class="page-header-sub">Search characters, tone-free pinyin, meanings &amp; your personal notes.</p>
+              </div>
             </div>
+            <button class="primary-btn decks-add-cta" id="openAddWordBtn">+ Add word</button>
           </div>
-          <div class="settings-menu-item settings-menu-item-stack">
-            <span>Color theme</span>
-            <div class="mode-switch" id="paletteRow">
-              <button class="mode-switch-btn" data-palette="pastel">Pastel</button>
-              <button class="mode-switch-btn" data-palette="indigo">Indigo</button>
-              <button class="mode-switch-btn" data-palette="sage">Sage</button>
-            </div>
-          </div>
-          <div class="settings-menu-item">
-            <span>Play pronunciation on answer</span>
-            <button class="toggle-switch" id="autoPlaySoundToggle" role="switch" aria-checked="true"><span class="toggle-knob"></span></button>
-          </div>
-          <div class="settings-menu-item">
-            <span>Gentle sound effects (SFX)</span>
-            <button class="toggle-switch" id="sfxToggle" role="switch" aria-checked="true"><span class="toggle-knob"></span></button>
-          </div>
-          <div class="settings-menu-item">
-            <span>Hard mode (multi-meaning words)</span>
-            <button class="toggle-switch" id="hardModeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
-          </div>
-          <div class="settings-menu-item">
-            <span>Look-alike choices (share a component)</span>
-            <button class="toggle-switch" id="lookAlikeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
-          </div>
-          <div class="settings-menu-item settings-menu-item-stack">
-            <span>Character font (quiz &amp; flashcards)</span>
-            <div class="mode-switch" id="hanziFontRow">
-              <button class="mode-switch-btn" data-font="serif">Serif</button>
-              <button class="mode-switch-btn" data-font="sans">Sans</button>
-              <button class="mode-switch-btn" data-font="hand">Handwriting</button>
-            </div>
-          </div>
-          <button class="settings-menu-item" id="exportBackupBtn">
-            <span>Export backup (JSON)</span>
-            <span class="menu-chevron">›</span>
-          </button>
-          <button class="settings-menu-item" id="importBackupBtn">
-            <span>Import backup (JSON)</span>
-            <span class="menu-chevron">›</span>
-          </button>
-          <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden">
-          <button class="settings-menu-item" id="checkUpdateBtn">
-            <span>Check for updates</span>
-            <span class="menu-chevron">›</span>
-          </button>
-        </div>
 
-        <button class="app-version-footer" id="appVersionBtn"></button>
-      </section>
-
-      <!-- ============ CHAPTER PROGRESS ============ -->
-      <section id="chapterProgressScreen" class="focus-screen hidden">
-        <div class="screen-header-back">
-          <button class="icon-btn" id="chapterProgressBackBtn" aria-label="Back">←</button>
-          <span class="screen-title">Chapter progress</span>
-        </div>
-        <p class="section-label" style="margin-bottom:14px; font-weight:500;">Mark which chapter you've actually studied through for each list. "Review due words" pulls from chapters marked here — browsing any chapter in Chapters stays unrestricted.</p>
-        <div id="chapterProgressList"></div>
-      </section>
-
-      <!-- ============ WORD DECKS (2-column on Desktop) ============ -->
-      <section id="wordDecksScreen" class="hidden">
-        <div class="hero-banner hero-sky">
-          <div class="hero-banner-copy">
-            <h1>Decks</h1>
-            <p class="hero-subtitle">Browse, search, and grow your vocabulary</p>
-          </div>
-          <img class="hero-fox" src="icons/fox/fox-tab-decks.png" alt="" aria-hidden="true">
-          <button class="icon-btn hero-settings-btn" id="decksSettingsBtn" aria-label="Settings"><svg aria-hidden="true" width="19" height="19"><use href="#ic-settings"/></svg></button>
-        </div>
-
-        <div class="hub-grid-decks">
-          <div class="decks-filter-panel sticky-side-card">
-            <div class="decks-toolbar-row">
+          <div class="decks-filter-card">
+            <div class="decks-search-row">
               <div class="decks-search-wrap">
                 <span class="search-icon" aria-hidden="true">🔍</span>
-                <input id="searchWord" type="search" placeholder="Search character, pinyin, meaning…">
+                <input id="searchWord" type="search" placeholder="Search 爱, ai, love, note…">
               </div>
-              <button class="add-word-pill-btn" id="openAddWordBtn">+ Add word</button>
+              <div class="topic-filter-box decks-topic-inline" id="deckTopicFilterBox">
+                <div class="topic-chips" id="deckTopicChips"></div>
+                <select id="deckTopicSelect"></select>
+              </div>
             </div>
 
             <div class="decks-filter-scroll" id="listFilterRow"></div>
 
-            <div class="decks-extra-filters">
-              <div class="topic-filter-box" id="deckTopicFilterBox">
-                <div class="topic-chips" id="deckTopicChips"></div>
-                <select id="deckTopicSelect"></select>
-              </div>
+            <div class="decks-filter-footer">
               <div class="decks-toggles-row">
+                <span class="count-label decks-count-inline" id="countLabel">0 words saved</span>
                 <label class="overlap-toggle">
                   <input type="checkbox" id="overlapOnly">
-                  Overlap <span class="overlap-count" id="overlapCount"></span>
+                  Shared 2+ <span class="overlap-count" id="overlapCount"></span>
                 </label>
                 <label class="overlap-toggle">
                   <input type="checkbox" id="chapterTaggedOnly">
                   Chapter-tagged <span class="overlap-count" id="chapterTaggedCount"></span>
                 </label>
+                <label class="overlap-toggle">
+                  <input type="checkbox" id="notesOnly">
+                  Has note <span class="overlap-count" id="notesCount"></span>
+                </label>
+                <label class="overlap-toggle">
+                  <input type="checkbox" id="learningOnly">
+                  Learning <span class="overlap-count" id="learningFilterCount"></span>
+                </label>
               </div>
-            </div>
-
-            <div class="list-footer-row">
-              <p class="count-label" id="countLabel">0 words saved</p>
               <div class="word-view-toggle">
                 <button id="wordViewListBtn" class="view-toggle-btn active" aria-label="List view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-list"/></svg></button>
                 <button id="wordViewGridBtn" class="view-toggle-btn" aria-label="Grid view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-grid"/></svg></button>
@@ -564,246 +819,333 @@
             <div class="word-card-list" id="wordList"></div>
             <div class="word-grid hidden" id="wordGrid"></div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- ============ WORD DETAIL ============ -->
-      <section id="wordDetailScreen" class="focus-screen hidden">
-        <div class="screen-header-back">
-          <button class="icon-btn" id="wordDetailBackBtn" aria-label="Back">←</button>
-          <span class="screen-title">Word details</span>
-        </div>
-
-        <div class="question-box detail-card" id="detailCard">
-          <div class="q-tags" id="detailListTags"></div>
-          <div class="card-actions-top">
-            <div class="stroke-anim-controls hidden" id="detailStrokeControls">
-              <button class="stroke-control-btn" id="detailStrokeReplayBtn" aria-label="Replay animation">↻</button>
-              <div class="stroke-speed-toggle">
-                <button class="stroke-speed-btn active" id="detailSpeed1xBtn" data-speed="1">1x</button>
-                <button class="stroke-speed-btn" id="detailSpeed2xBtn" data-speed="2">2x</button>
-              </div>
-            </div>
-            <button class="detail-speak-btn" id="detailSpeakBtn" aria-label="play audio">🔊</button>
+        <!-- ============ WORD DETAIL ============ -->
+        <section id="wordDetailScreen" class="focus-screen hidden">
+          <div class="screen-header-back">
+            <button class="icon-btn" id="wordDetailBackBtn" aria-label="Back">←</button>
+            <span class="screen-title">Word details</span>
           </div>
-          <div class="q-main" id="detailChar">-</div>
-          <div class="stroke-anim-container hidden" id="detailStrokeAnim"></div>
-          <p class="detail-pinyin" id="detailPinyin"></p>
-          <p class="detail-meaning" id="detailMeaning"></p>
-          <div class="detail-attributes" id="detailAttributes"></div>
-        </div>
 
-        <div id="detailBreakdownSection" class="hidden">
-          <p class="section-label">How the character is built</p>
-          <div class="char-breakdown" id="detailBreakdown"></div>
-        </div>
-
-        <div id="detailUsageSection" class="hidden">
-          <p class="section-label">Where this character turns up</p>
-          <div class="component-usage" id="detailUsage"></div>
-        </div>
-
-        <div class="detail-meta-list hidden" id="detailStats">
-          <div class="detail-meta-row hidden" id="detailQuizRow">
-            <span class="detail-meta-label">Quiz</span><span class="detail-meta-value" id="detailQuizValue"></span>
-          </div>
-          <div class="detail-meta-row hidden" id="detailWriteRow">
-            <span class="detail-meta-label">Writing</span><span class="detail-meta-value" id="detailWriteValue"></span>
-          </div>
-          <div class="detail-meta-row hidden" id="detailMemoryRow">
-            <span class="detail-meta-label">Memory</span><span class="detail-meta-value" id="detailMemoryValue"></span>
-          </div>
-        </div>
-      </section>
-
-      <!-- ============ MY PROGRESS (Unified Single Screen + 5 Inline Filter Tabs) ============ -->
-      <section id="myProgressScreen" class="hidden">
-        <div class="hero-banner hero-butter" id="progressFoxBanner">
-          <div class="hero-banner-copy">
-            <h1>My Progress</h1>
-            <p class="hero-subtitle" id="progressBannerTitle">Keep going! ✨</p>
-            <p class="progress-banner-stat" id="progressBannerStat">🏆 0 Mastered</p>
-          </div>
-          <img class="hero-fox" id="progressBannerFox" src="icons/fox/fox-tab-progress.png" alt="" aria-hidden="true">
-          <button class="icon-btn hero-settings-btn" id="progressSettingsBtn" aria-label="Settings"><svg aria-hidden="true" width="19" height="19"><use href="#ic-settings"/></svg></button>
-        </div>
-
-        <div class="hub-grid-progress">
-          <div class="progress-analytics-col">
-            <div class="checkin-card" id="checkinHeatmapCard">
-              <div class="checkin-head">
-                <span class="weekly-title">Daily Check-in</span>
-                <div class="checkin-pills">
-                  <span class="checkin-pill pill-streak" id="checkinStreakPill">🔥 0 day streak</span>
-                  <span class="checkin-pill pill-best" id="checkinBestPill">🏆 Best 0</span>
-                  <span class="checkin-pill pill-days" id="checkinDaysPill">📅 0 days</span>
+          <div class="question-box detail-card" id="detailCard">
+            <div class="q-tags" id="detailListTags"></div>
+            <div class="card-actions-top">
+              <div class="stroke-anim-controls hidden" id="detailStrokeControls">
+                <button class="stroke-control-btn" id="detailStrokeReplayBtn" aria-label="Replay animation">↻</button>
+                <div class="stroke-speed-toggle">
+                  <button class="stroke-speed-btn active" id="detailSpeed1xBtn" data-speed="1">1x</button>
+                  <button class="stroke-speed-btn" id="detailSpeed2xBtn" data-speed="2">2x</button>
                 </div>
               </div>
-              <div class="checkin-grid-wrap">
-                <div class="checkin-dow-col" aria-hidden="true">
-                  <span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span>
-                </div>
-                <div class="checkin-scroll" id="checkinHeatmapScroll">
-                  <div class="checkin-months" id="checkinMonthRow"></div>
-                  <div class="checkin-weeks" id="checkinHeatmapGrid" role="grid" aria-label="Daily check-in activity grid"></div>
-                </div>
-              </div>
-              <div class="checkin-footer">
-                <span class="checkin-detail" id="checkinDetailText">Tap a square to inspect</span>
-                <div class="checkin-legend" aria-hidden="true">
-                  <span>Less</span>
-                  <span class="checkin-cell level-0"></span>
-                  <span class="checkin-cell level-1"></span>
-                  <span class="checkin-cell level-2"></span>
-                  <span class="checkin-cell level-3"></span>
-                  <span class="checkin-cell level-4"></span>
-                  <span>More</span>
-                </div>
-              </div>
+              <button class="detail-speak-btn" id="detailSpeakBtn" aria-label="play audio">🔊</button>
             </div>
+            <div class="q-main" id="detailChar">-</div>
+            <div class="stroke-anim-container hidden" id="detailStrokeAnim"></div>
+            <p class="detail-pinyin" id="detailPinyin"></p>
+            <p class="detail-meaning" id="detailMeaning"></p>
+            <div class="detail-attributes" id="detailAttributes"></div>
+          </div>
 
-            <div class="weekly-activity-card" id="weeklyActivityCard">
-              <div class="weekly-head">
-                <span class="weekly-title">Weekly Activity</span>
-                <span class="weekly-total" id="weeklyActivityTotal">0 this week</span>
-              </div>
-              <div class="weekly-chart" id="weeklyActivityChart"></div>
-            </div>
-
-            <div class="progress-section-row" style="margin-top:14px;">
-              <span class="count-label">Reset quiz &amp; writing history</span>
-              <button id="resetProgressBtn" class="reset-inline-btn">Reset quiz &amp; writing</button>
+          <!-- 3-State Learning Status Control -->
+          <div class="detail-status-card">
+            <span class="detail-status-label">Study status</span>
+            <div class="mode-switch detail-status-switch" id="detailStatusRow">
+              <button type="button" class="mode-switch-btn" data-dstatus="new">New</button>
+              <button type="button" class="mode-switch-btn" data-dstatus="learning">Learning</button>
+              <button type="button" class="mode-switch-btn" data-dstatus="known">Known</button>
             </div>
           </div>
 
-          <div class="progress-explorer-col">
-            <!-- 5 Unified Progress Tabs -->
-            <div class="progress-tabs" id="progressTabsRow" role="tablist" aria-label="Progress categories">
-              <button type="button" class="progress-tab active" role="tab" aria-selected="true" data-ptab="mastered" id="ptabMasteredBtn">
-                <span class="ptab-dot tile-mint">✓</span>
-                <span>Mastered</span>
-                <span class="ptab-count" id="progressMasteredCount">0</span>
-              </button>
-              <button type="button" class="progress-tab" role="tab" aria-selected="false" data-ptab="flashcard" id="ptabFlashcardBtn">
-                <span class="ptab-dot tile-sky">🗂️</span>
-                <span>Flashcards</span>
-                <span class="ptab-count" id="progressFlashcardCount">0</span>
-              </button>
-              <button type="button" class="progress-tab" role="tab" aria-selected="false" data-ptab="writing" id="ptabWritingBtn">
-                <span class="ptab-dot tile-butter">✍️</span>
-                <span>Writing</span>
-                <span class="ptab-count" id="progressWritingCount">0</span>
-              </button>
-              <button type="button" class="progress-tab" role="tab" aria-selected="false" data-ptab="wrong" id="ptabWrongBtn">
-                <span class="ptab-dot tile-coral">↺</span>
-                <span>Wrong</span>
-                <span class="ptab-count" id="progressWrongCount">0</span>
-              </button>
-              <button type="button" class="progress-tab" role="tab" aria-selected="false" data-ptab="dontknow" id="ptabDontKnowBtn">
-                <span class="ptab-dot tile-lavender">?</span>
-                <span>Don't know</span>
-                <span class="ptab-count" id="progressDontKnowCount">0</span>
-              </button>
+          <!-- Personal Memory Note / Mnemonic -->
+          <div class="detail-note-card">
+            <div class="detail-note-head">
+              <label for="detailNoteInput" class="detail-note-title">📝 Personal memory note (mnemonic)</label>
+              <span class="detail-note-status" id="detailNoteStatus">Thai or English</span>
+            </div>
+            <textarea id="detailNoteInput" rows="2" placeholder="Write a cue to remember this word… e.g. ผู้หญิง (女) + ม้า (马) → แม่"></textarea>
+            <div class="detail-note-actions">
+              <button type="button" class="reset-inline-btn hidden" id="detailNoteClearBtn">Clear note</button>
+              <button type="button" class="primary-btn pastel-peach-btn detail-note-save" id="detailNoteSaveBtn">Save note</button>
+            </div>
+          </div>
+
+          <div id="detailBreakdownSection" class="hidden">
+            <div class="detail-breakdown-head">
+              <p class="section-label" style="margin:0;">How the character is built</p>
+              <span class="detail-known-summary" id="detailKnownSummary"></span>
+            </div>
+            <div class="char-breakdown" id="detailBreakdown"></div>
+          </div>
+
+          <div id="detailUsageSection" class="hidden">
+            <p class="section-label">Where this character turns up</p>
+            <div class="component-usage" id="detailUsage"></div>
+          </div>
+
+          <div class="detail-meta-list hidden" id="detailStats">
+            <div class="detail-meta-row hidden" id="detailQuizRow">
+              <span class="detail-meta-label">Quiz</span><span class="detail-meta-value" id="detailQuizValue"></span>
+            </div>
+            <div class="detail-meta-row hidden" id="detailWriteRow">
+              <span class="detail-meta-label">Writing</span><span class="detail-meta-value" id="detailWriteValue"></span>
+            </div>
+            <div class="detail-meta-row hidden" id="detailMemoryRow">
+              <span class="detail-meta-label">Memory</span><span class="detail-meta-value" id="detailMemoryValue"></span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ MY PROGRESS (AI STUDIO CLEAN HEADER + GRID / STATS) ============ -->
+        <section id="myProgressScreen" class="hidden">
+          <div class="page-header" id="progressFoxBanner">
+            <div class="page-header-left">
+              <img class="page-header-fox" id="progressBannerFox" src="icons/fox/fox-tab-progress.png" alt="" aria-hidden="true">
+              <div>
+                <h1 class="page-header-title">My Progress</h1>
+                <p class="page-header-sub"><span id="progressBannerTitle">Keep going!</span> · <span id="progressBannerStat">0 Known</span></p>
+              </div>
+            </div>
+            <div class="mode-switch progress-subview-switch" id="progressViewSwitch">
+              <button type="button" class="mode-switch-btn active" data-pview="grid">▦ Character Grid</button>
+              <button type="button" class="mode-switch-btn" data-pview="overview">📊 Stats &amp; Lists</button>
+            </div>
+          </div>
+
+          <!-- SUB-VIEW 1: CHARACTER GRID & READING COVERAGE -->
+          <div id="progressGridView">
+            <div class="char-grid-decks" id="charGridDeckRow"></div>
+
+            <div class="coverage-card">
+              <div class="coverage-card-top">
+                <div>
+                  <p class="coverage-scope" id="charGridScope">Reading coverage · ES1</p>
+                  <div class="coverage-headline">
+                    <span class="coverage-pct" id="charGridPct">0%</span>
+                    <span class="coverage-counts" id="charGridCounts">0 known · 0 learning · 0 new</span>
+                  </div>
+                </div>
+                <div class="coverage-cta-group">
+                  <button type="button" class="primary-btn pastel-peach-btn coverage-cta hidden" id="charGridStudyLearningBtn">Study learning</button>
+                  <button type="button" class="outline-btn coverage-cta hidden" id="charGridQuizLearningBtn">Quiz learning</button>
+                  <button type="button" class="outline-btn coverage-cta is-amber-cta hidden" id="charGridStartChapterBtn">✨ Start chapter</button>
+                </div>
+              </div>
+              <div class="coverage-bar-track is-tall">
+                <div class="coverage-bar-known" id="charGridKnownFill"></div>
+                <div class="coverage-bar-learning" id="charGridLearningFill"></div>
+              </div>
+              <div class="coverage-legend">
+                <span><i class="cov-dot is-known"></i> Known</span>
+                <span><i class="cov-dot is-learning"></i> Learning</span>
+                <span><i class="cov-dot is-new"></i> New</span>
+              </div>
             </div>
 
-            <div class="progress-tab-panel">
-              <div class="tag-filter-row" id="progressTabListFilterRow"></div>
-              <div class="tag-filter-row hidden" id="progressTabSrsFilterRow"></div>
-              <div class="tag-filter-row" id="progressTabSortRow"></div>
+            <div class="char-grid-toolbar">
+              <div class="char-grid-toolbar-left">
+                <select id="charGridChapterSelect" class="reader-select" aria-label="Filter grid by chapter"></select>
+                <div class="mode-switch reader-compact-switch" id="charGridStatusRow">
+                  <button type="button" class="mode-switch-btn active" data-gstatus="all">All</button>
+                  <button type="button" class="mode-switch-btn" data-gstatus="learning">Learning</button>
+                  <button type="button" class="mode-switch-btn" data-gstatus="new">New</button>
+                  <button type="button" class="mode-switch-btn" data-gstatus="known">Known</button>
+                </div>
+              </div>
+              <div class="mode-switch reader-compact-switch" id="charGridModeRow">
+                <button type="button" class="mode-switch-btn active" data-gmode="inspect">👁 Inspect</button>
+                <button type="button" class="mode-switch-btn" data-gmode="quick">✓ Quick-mark</button>
+              </div>
+            </div>
 
-              <div class="progress-tab-actions">
-                <button id="progressTabPracticeBtn" class="primary-btn pastel-peach-btn hidden">▶ Practice these words</button>
-                <div class="progress-tab-subactions">
-                  <button id="progressTabResetBtn" class="reset-inline-btn hidden">Reset tab</button>
-                  <div class="word-view-toggle">
-                    <button id="progressTabViewListBtn" class="view-toggle-btn active" aria-label="List view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-list"/></svg></button>
-                    <button id="progressTabViewGridBtn" class="view-toggle-btn" aria-label="Grid view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-grid"/></svg></button>
+            <p class="char-grid-quick-hint hidden" id="charGridQuickHint">Quick-mark active: tap any character tile to cycle New → Learning → Known.</p>
+            <div class="char-grid-matrix" id="charGridMatrix"></div>
+          </div>
+
+          <!-- SUB-VIEW 2: STATS, HEATMAP & 6 UNIFIED LISTS -->
+          <div id="progressOverviewView" class="hub-grid-progress hidden">
+            <div class="progress-analytics-col">
+              <div class="checkin-card" id="checkinHeatmapCard">
+                <div class="checkin-head">
+                  <span class="weekly-title">Daily Check-in</span>
+                  <div class="checkin-pills">
+                    <span class="checkin-pill pill-streak" id="checkinStreakPill">🔥 0 day streak</span>
+                    <span class="checkin-pill pill-best" id="checkinBestPill">🏆 Best 0</span>
+                    <span class="checkin-pill pill-days" id="checkinDaysPill">📅 0 days</span>
+                  </div>
+                </div>
+                <div class="checkin-grid-wrap">
+                  <div class="checkin-dow-col" aria-hidden="true">
+                    <span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span>
+                  </div>
+                  <div class="checkin-scroll" id="checkinHeatmapScroll">
+                    <div class="checkin-months" id="checkinMonthRow"></div>
+                    <div class="checkin-weeks" id="checkinHeatmapGrid" role="grid" aria-label="Daily check-in activity grid"></div>
+                  </div>
+                </div>
+                <div class="checkin-footer">
+                  <span class="checkin-detail" id="checkinDetailText">Tap a square to inspect</span>
+                  <div class="checkin-legend" aria-hidden="true">
+                    <span>Less</span>
+                    <span class="checkin-cell level-0"></span>
+                    <span class="checkin-cell level-1"></span>
+                    <span class="checkin-cell level-2"></span>
+                    <span class="checkin-cell level-3"></span>
+                    <span class="checkin-cell level-4"></span>
+                    <span>More</span>
                   </div>
                 </div>
               </div>
 
-              <div class="word-list full-list" id="progressTabList"></div>
-              <div class="word-grid full-list hidden" id="progressTabGrid"></div>
+              <div class="weekly-activity-card" id="weeklyActivityCard">
+                <div class="weekly-head">
+                  <span class="weekly-title">Weekly Activity</span>
+                  <span class="weekly-total" id="weeklyActivityTotal">0 this week</span>
+                </div>
+                <div class="weekly-chart" id="weeklyActivityChart"></div>
+              </div>
+
+              <div class="progress-section-row" style="margin-top:14px;">
+                <span class="count-label">Reset quiz &amp; writing history</span>
+                <button id="resetProgressBtn" class="reset-inline-btn">Reset quiz &amp; writing</button>
+              </div>
+            </div>
+
+            <div class="progress-explorer-col">
+              <!-- 6 Unified Progress Tabs -->
+              <div class="progress-tabs" id="progressTabsRow" role="tablist" aria-label="Progress categories">
+                <button type="button" class="progress-tab active" role="tab" aria-selected="true" data-ptab="learning" id="ptabLearningBtn">
+                  <span class="ptab-dot tile-butter">🌱</span>
+                  <span>Learning</span>
+                  <span class="ptab-count" id="progressLearningCount">0</span>
+                </button>
+                <button type="button" class="progress-tab" role="tab" aria-selected="false" data-ptab="mastered" id="ptabMasteredBtn">
+                  <span class="ptab-dot tile-mint">✓</span>
+                  <span>Known</span>
+                  <span class="ptab-count" id="progressMasteredCount">0</span>
+                </button>
+                <button type="button" class="progress-tab" role="tab" aria-selected="false" data-ptab="flashcard" id="ptabFlashcardBtn">
+                  <span class="ptab-dot tile-sky">🗂️</span>
+                  <span>Flashcards</span>
+                  <span class="ptab-count" id="progressFlashcardCount">0</span>
+                </button>
+                <button type="button" class="progress-tab" role="tab" aria-selected="false" data-ptab="writing" id="ptabWritingBtn">
+                  <span class="ptab-dot tile-butter">✍️</span>
+                  <span>Writing</span>
+                  <span class="ptab-count" id="progressWritingCount">0</span>
+                </button>
+                <button type="button" class="progress-tab" role="tab" aria-selected="false" data-ptab="wrong" id="ptabWrongBtn">
+                  <span class="ptab-dot tile-coral">↺</span>
+                  <span>Wrong</span>
+                  <span class="ptab-count" id="progressWrongCount">0</span>
+                </button>
+                <button type="button" class="progress-tab" role="tab" aria-selected="false" data-ptab="dontknow" id="ptabDontKnowBtn">
+                  <span class="ptab-dot tile-lavender">?</span>
+                  <span>Don't know</span>
+                  <span class="ptab-count" id="progressDontKnowCount">0</span>
+                </button>
+              </div>
+
+              <div class="progress-tab-panel">
+                <div class="tag-filter-row" id="progressTabListFilterRow"></div>
+                <div class="tag-filter-row hidden" id="progressTabSrsFilterRow"></div>
+                <div class="tag-filter-row" id="progressTabSortRow"></div>
+
+                <div class="progress-tab-actions">
+                  <button id="progressTabPracticeBtn" class="primary-btn pastel-peach-btn hidden">▶ Practice these words</button>
+                  <div class="progress-tab-subactions">
+                    <button id="progressTabResetBtn" class="reset-inline-btn hidden">Reset tab</button>
+                    <div class="word-view-toggle">
+                      <button id="progressTabViewListBtn" class="view-toggle-btn active" aria-label="List view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-list"/></svg></button>
+                      <button id="progressTabViewGridBtn" class="view-toggle-btn" aria-label="Grid view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-grid"/></svg></button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="word-list full-list" id="progressTabList"></div>
+                <div class="word-grid full-list hidden" id="progressTabGrid"></div>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- ============ COMPONENT FAMILY ============ -->
-      <section id="componentFamilyScreen" class="focus-screen hidden">
-        <div class="screen-header-back">
-          <button class="icon-btn" id="componentFamilyBackBtn" aria-label="Back">←</button>
-          <span class="screen-title">Component</span>
-        </div>
+        <!-- ============ COMPONENT FAMILY ============ -->
+        <section id="componentFamilyScreen" class="focus-screen hidden">
+          <div class="screen-header-back">
+            <button class="icon-btn" id="componentFamilyBackBtn" aria-label="Back">←</button>
+            <span class="screen-title">Component</span>
+          </div>
 
-        <div class="question-box detail-card" id="componentCard">
-          <button class="detail-speak-btn" id="componentSpeakBtn" aria-label="play audio">🔊</button>
-          <div class="q-main" id="componentChar">-</div>
-          <p class="detail-pinyin" id="componentPinyin"></p>
-          <p class="detail-meaning" id="componentGloss"></p>
-        </div>
+          <div class="question-box detail-card" id="componentCard">
+            <button class="detail-speak-btn" id="componentSpeakBtn" aria-label="play audio">🔊</button>
+            <div class="q-main" id="componentChar">-</div>
+            <p class="detail-pinyin" id="componentPinyin"></p>
+            <p class="detail-meaning" id="componentGloss"></p>
+            <button type="button" class="outline-btn component-known-btn" id="componentKnownBtn">✓ Mark component known</button>
+          </div>
 
-        <div class="component-usage" id="familyUsage"></div>
+          <div class="component-usage" id="familyUsage"></div>
 
-        <div class="tag-filter-row" id="familyFilterRow"></div>
-        <div class="list-footer-row">
-          <p class="count-label" id="familyCount"></p>
-          <div class="word-view-toggle">
-            <button id="familyViewListBtn" class="view-toggle-btn active" aria-label="List view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-list"/></svg></button>
-            <button id="familyViewGridBtn" class="view-toggle-btn" aria-label="Grid view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-grid"/></svg></button>
+          <div class="tag-filter-row" id="familyFilterRow"></div>
+          <div class="list-footer-row">
+            <p class="count-label" id="familyCount"></p>
+            <div class="word-view-toggle">
+              <button id="familyViewListBtn" class="view-toggle-btn active" aria-label="List view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-list"/></svg></button>
+              <button id="familyViewGridBtn" class="view-toggle-btn" aria-label="Grid view"><svg aria-hidden="true" width="18" height="18"><use href="#ic-grid"/></svg></button>
+            </div>
           </div>
-        </div>
-        <div class="word-list full-list" id="familyList"></div>
-        <div class="word-grid full-list hidden" id="familyGrid"></div>
-      </section>
+          <div class="word-list full-list" id="familyList"></div>
+          <div class="word-grid full-list hidden" id="familyGrid"></div>
+        </section>
 
-      <!-- ============ ADD WORD ============ -->
-      <section id="addWordScreen" class="focus-screen hidden">
-        <div class="screen-header-back">
-          <button class="icon-btn" id="addWordBackBtn" aria-label="Back">←</button>
-          <span class="screen-title">Add new word</span>
-        </div>
+        <!-- ============ ADD WORD ============ -->
+        <section id="addWordScreen" class="focus-screen hidden">
+          <div class="screen-header-back">
+            <button class="icon-btn" id="addWordBackBtn" aria-label="Back">←</button>
+            <span class="screen-title">Add new word</span>
+          </div>
 
-        <div class="setup-card add-word-form">
-          <div>
-            <div class="field-label">Chinese characters</div>
-            <input id="inChar" class="hanzi-input" placeholder="e.g. 谢谢">
+          <div class="setup-card add-word-form">
+            <div>
+              <div class="field-label">Chinese characters</div>
+              <input id="inChar" class="hanzi-input" placeholder="e.g. 谢谢">
+            </div>
+            <div>
+              <div class="field-label">Pinyin</div>
+              <input id="inPinyin" placeholder="e.g. xièxie">
+            </div>
+            <div>
+              <div class="field-label">Meaning (English)</div>
+              <input id="inMeaning" placeholder="e.g. thank you">
+            </div>
+            <div>
+              <div class="field-label">List</div>
+              <div class="tag-filter-row" id="addWordLevelRow"></div>
+              <input id="inTag" placeholder="or type a custom list name" list="tagOptions">
+              <datalist id="tagOptions"></datalist>
+            </div>
+            <div>
+              <div class="field-label">Topic (optional)</div>
+              <div class="tag-filter-row" id="addWordTopicRow"></div>
+            </div>
+            <div>
+              <div class="field-label">Part of speech (optional)</div>
+              <div class="tag-filter-row" id="addWordPosRow"></div>
+            </div>
           </div>
-          <div>
-            <div class="field-label">Pinyin</div>
-            <input id="inPinyin" placeholder="e.g. xièxie">
+          <p class="msg" id="addMsg"></p>
+          <div class="add-word-actions">
+            <button id="cancelAddWordBtn" class="outline-btn">Cancel</button>
+            <button id="addBtn" class="primary-btn pastel-peach-btn">Save word</button>
           </div>
-          <div>
-            <div class="field-label">Meaning (English)</div>
-            <input id="inMeaning" placeholder="e.g. thank you">
-          </div>
-          <div>
-            <div class="field-label">List</div>
-            <div class="tag-filter-row" id="addWordLevelRow"></div>
-            <input id="inTag" placeholder="or type a custom list name" list="tagOptions">
-            <datalist id="tagOptions"></datalist>
-          </div>
-          <div>
-            <div class="field-label">Topic (optional)</div>
-            <div class="tag-filter-row" id="addWordTopicRow"></div>
-          </div>
-          <div>
-            <div class="field-label">Part of speech (optional)</div>
-            <div class="tag-filter-row" id="addWordPosRow"></div>
-          </div>
-        </div>
-        <p class="msg" id="addMsg"></p>
-        <div class="add-word-actions">
-          <button id="cancelAddWordBtn" class="outline-btn">Cancel</button>
-          <button id="addBtn" class="primary-btn pastel-peach-btn">Save word</button>
-        </div>
-      </section>
+        </section>
 
-    </main>
+      </main>
+    </div>
   </div>
 
-  <!-- ============ MOBILE BOTTOM NAVIGATION BAR (< 960px on hub screens) ============ -->
-  <nav class="bottom-nav" id="bottomNav" aria-label="Main navigation">
+  <!-- ============ MOBILE BOTTOM NAVIGATION BAR (5 tabs < 960px on hub screens) ============ -->
+  <nav class="bottom-nav bottom-nav-5" id="bottomNav" aria-label="Main navigation">
     <button class="bottom-nav-btn active" data-nav="home" id="navQuizBtn">
       <img class="bottom-nav-icon" src="icons/fox/fox-nav-quiz.png" alt="" aria-hidden="true">
       <span>Play</span>
@@ -811,6 +1153,10 @@
     <button class="bottom-nav-btn" data-nav="learningHome" id="navLearningBtn">
       <img class="bottom-nav-icon" src="icons/fox/fox-nav-learning.png" alt="" aria-hidden="true">
       <span>Chapters</span>
+    </button>
+    <button class="bottom-nav-btn" data-nav="reader" id="navReaderBtn">
+      <img class="bottom-nav-icon" src="icons/fox/fox-read.png" alt="" aria-hidden="true">
+      <span>Reader</span>
     </button>
     <button class="bottom-nav-btn" data-nav="wordDecks" id="navDecksBtn">
       <img class="bottom-nav-icon" src="icons/fox/fox-nav-decks.png" alt="" aria-hidden="true">
@@ -821,6 +1167,9 @@
       <span>Progress</span>
     </button>
   </nav>
+
+  <!-- ============ INTERACTIVE READER FLOATING WORD POPOVER ============ -->
+  <div class="reader-popover hidden" id="readerPopover" role="dialog" aria-label="Word details popover"></div>
 
   <!-- ============ PWA INSTALL GUIDE MODAL ============ -->
   <div class="modal-backdrop hidden" id="pwaInstallModal" role="dialog" aria-modal="true" aria-labelledby="pwaInstallTitle">
@@ -833,9 +1182,9 @@
     </div>
   </div>
 
-  <script src="data.js?v=157"></script>
+  <script src="data.js?v=158"></script>
   <!-- character composition data (CHARS/COMPONENTS) — separate file, LGPL v3, see NOTICE.md -->
-  <script src="chars.js?v=157"></script>
-  <script type="module" src="script.js?v=157"></script>
+  <script src="chars.js?v=158"></script>
+  <script type="module" src="script.js?v=158"></script>
 </body>
 </html>

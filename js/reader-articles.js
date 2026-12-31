@@ -1,0 +1,586 @@
+// Curated offline graded reading library (22 bilingual Simplified Chinese articles)
+// aligned directly to Easy Steps to Chinese 1 (Ch 1–15), Easy Steps to Chinese 2 (Ch 1–15),
+// and HSK 1–4 vocabulary in data.js. 100% offline-ready and precached by sw.js.
+
+import { countCjkChars } from './reader.js';
+
+const RAW_GRADED_ARTICLES = [
+  // ===================== ES 1 (Ch 1–15) =====================
+  {
+    id: 'graded-es1-ch1-3',
+    deckGroup: 'ES1',
+    levelLabel: 'ES 1 · Ch 1–3',
+    chineseTitle: '我的生日和好朋友',
+    englishTitle: 'My Birthday and Good Friends',
+    intro: 'Numbers, dates, birthdays, and greeting friends from ES1 Chapters 1–3.',
+    paragraphs: [
+      '你好！今天是十月八号，是我的生日。我今年十二岁，我在北京出生。',
+      '明天是星期六，我的三个好朋友都会来我家。我们一起吃蛋糕，一起玩。',
+      '朋友们对我说：“生日快乐！”我非常高兴！',
+    ],
+    translations: [
+      'Hello! Today is October 8th — it is my birthday. I am twelve years old this year, and I was born in Beijing.',
+      'Tomorrow is Saturday, and my three good friends are all coming to my home. We will eat cake and play together.',
+      'My friends say to me, "Happy birthday!" I am very happy!',
+    ],
+  },
+  {
+    id: 'graded-es1-ch4-5',
+    deckGroup: 'ES1',
+    levelLabel: 'ES 1 · Ch 4–5',
+    chineseTitle: '认识新同学',
+    englishTitle: 'Meeting a New Classmate',
+    intro: 'Telling time, asking names and ages, and introductions from ES1 Chapters 4–5.',
+    paragraphs: [
+      '上午八点半，我在学校认识了一个新同学。他叫马大卫，今年十三岁。',
+      '我问他：“你几点来学校？”他说：“我每天上午八点一刻来学校。”',
+      '他有很多朋友，我也很高兴认识他。中午十二点，我们一起去吃午饭。',
+    ],
+    translations: [
+      'At 8:30 in the morning, I met a new classmate at school. His name is Ma Dawei, and he is thirteen years old this year.',
+      'I asked him, "What time do you come to school?" He said, "I come to school at 8:15 every morning."',
+      'He has many friends, and I am very happy to meet him too. At 12:00 noon, we go to eat lunch together.',
+    ],
+  },
+  {
+    id: 'graded-es1-ch6-8',
+    deckGroup: 'ES1',
+    levelLabel: 'ES 1 · Ch 6–8',
+    chineseTitle: '我的家人和工作',
+    englishTitle: 'My Family and Their Jobs',
+    intro: 'Family members, university life, phone numbers, and occupations from ES1 Chapters 6–8.',
+    paragraphs: [
+      '我家有五口人：爸爸、妈妈、哥哥、姐姐和我。我不是独生子，家里每天都很热闹。',
+      '爸爸是经理，妈妈是老师。哥哥是大学生，他在北京上大学，每个星期都会给家里打电话。',
+      '姐姐喜欢法律，她以后想当律师。我们一家人都很爱彼此。',
+    ],
+    translations: [
+      'There are five people in my family: dad, mom, older brother, older sister, and me. I am not an only child, so our home is lively every day.',
+      'Dad is a manager, and mom is a teacher. My older brother is a university student studying in Beijing, and he calls home every week.',
+      'My older sister likes law and wants to become a lawyer in the future. Everyone in our family loves each other very much.',
+    ],
+  },
+  {
+    id: 'graded-es1-ch9-10',
+    deckGroup: 'ES1',
+    levelLabel: 'ES 1 · Ch 9–10',
+    chineseTitle: '去阿姨家做客',
+    englishTitle: 'Visiting My Aunt’s Home',
+    intro: 'Polite visiting expressions, fruit, drinks, and colors from ES1 Chapters 9–10.',
+    paragraphs: [
+      '星期天，我和妈妈去阿姨家做客。阿姨笑着说：“请进，请坐！喝点儿茶吧。”',
+      '桌子上有很多水果：红色的苹果、黄色的香蕉，还有橙色的橙子。我吃了一个苹果，喝了一杯果汁。',
+      '阿姨的房间很漂亮，墙是白色的，花瓶里有粉色的花。我们在阿姨家玩了一会儿才回家。',
+    ],
+    translations: [
+      'On Sunday, mom and I went to visit my aunt’s home. Aunt smiled and said, "Please come in and have a seat! Have some tea."',
+      'There is lots of fruit on the table: red apples, yellow bananas, and orange tangerines. I ate an apple and drank a glass of juice.',
+      'Aunt’s room is very pretty — the walls are white and there are pink flowers in the vase. We stayed and chatted for a little while before heading home.',
+    ],
+  },
+  {
+    id: 'graded-es1-ch11-12',
+    deckGroup: 'ES1',
+    levelLabel: 'ES 1 · Ch 11–12',
+    chineseTitle: '我的好朋友长什么样',
+    englishTitle: 'What My Best Friend Looks Like',
+    intro: 'Clothing, trousers, shirts, height, and facial features from ES1 Chapters 11–12.',
+    paragraphs: [
+      '我最好的朋友叫小林。他个子很高，头发短短的，眼睛大大的，鼻子也很高。',
+      '今天天气有点儿冷，他穿了一件白色的衬衫和一条黑色的长裤。',
+      '夏天的时候，他喜欢穿蓝色的短裤和运动鞋。虽然他比我高，但是我们常常一起打球。',
+    ],
+    translations: [
+      'My best friend is named Xiaolin. He is very tall, with short hair, big eyes, and a high nose.',
+      'Today the weather is a bit cold, so he is wearing a white shirt and a pair of black trousers.',
+      'In the summer, he likes wearing blue shorts and sneakers. Even though he is taller than me, we often play ball together.',
+    ],
+  },
+  {
+    id: 'graded-es1-ch13',
+    deckGroup: 'ES1',
+    levelLabel: 'ES 1 · Ch 13',
+    chineseTitle: '忙碌的上学日',
+    englishTitle: 'A Busy School Day',
+    intro: 'Daily routine, waking up, bus, subway, and school schedule from ES1 Chapter 13.',
+    paragraphs: [
+      '每天早上七点，我起床、刷牙、吃早饭。七点半，我坐公共汽车去学校。',
+      '爸爸每天坐地铁去上班，妈妈开车去公司工作。大家早上都很忙。',
+      '下午四点放学以后，我回家写作业、吃晚饭，晚上十点准时睡觉。',
+    ],
+    translations: [
+      'Every morning at 7:00, I get up, brush my teeth, and eat breakfast. At 7:30, I take the public bus to school.',
+      'Dad takes the subway to work every day, and mom drives to her company. Everyone is very busy in the morning.',
+      'After school ends at 4:00 in the afternoon, I go home to do homework and eat dinner, and I go to sleep on time at 10:00 at night.',
+    ],
+  },
+  {
+    id: 'graded-es1-ch14',
+    deckGroup: 'ES1',
+    levelLabel: 'ES 1 · Ch 14',
+    chineseTitle: '周末的爱好',
+    englishTitle: 'Weekend Hobbies',
+    intro: 'Hobbies, singing, playing basketball, and activities with friends from ES1 Chapter 14.',
+    paragraphs: [
+      '我的爱好有很多，我最喜欢打篮球和唱歌。每个星期六上午，我都跟朋友去公园打篮球。',
+      '妹妹不喜欢运动，但是她非常会唱歌，也喜欢听音乐和看书。',
+      '星期天下午，我们一家人常常一起去散步，一边走一边聊天，非常开心。',
+    ],
+    translations: [
+      'I have many hobbies — my favorites are playing basketball and singing. Every Saturday morning, I go to the park with friends to play basketball.',
+      'My younger sister does not like sports, but she sings very well and also likes listening to music and reading.',
+      'On Sunday afternoon, our whole family often goes for a walk together, chatting as we walk, feeling very happy.',
+    ],
+  },
+  {
+    id: 'graded-es1-ch15',
+    deckGroup: 'ES1',
+    levelLabel: 'ES 1 · Ch 15',
+    chineseTitle: '可爱的小宠物',
+    englishTitle: 'Cute Little Pets',
+    intro: 'Pets, dogs, cats, and descriptive adjectives from ES1 Chapter 15.',
+    paragraphs: [
+      '我非常喜欢小动物，我家养了一只可爱的白色小狗，它叫“小白”。',
+      '小白的耳朵大大的，眼睛黑黑的，跑起来非常好玩儿。每天放学回家，它都在门口等我。',
+      '周末我常常带小白去公园玩。邻居阿姨说小白又乖又好看，大家都喜欢它！',
+    ],
+    translations: [
+      'I love small animals very much. My family keeps a cute little white dog named "Xiaobai."',
+      'Xiaobai has big ears and dark eyes, and it is so fun to watch him run. Every day when I come home from school, he waits for me at the door.',
+      'On weekends I often take Xiaobai to play in the park. Our neighbor aunt says Xiaobai is both well-behaved and good-looking — everyone loves him!',
+    ],
+  },
+
+  // ===================== ES 2 (Ch 1–15) =====================
+  {
+    id: 'graded-es2-ch1-2',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 1–2',
+    chineseTitle: '学钢琴和打羽毛球',
+    englishTitle: 'Learning Piano and Playing Badminton',
+    intro: 'Relatives, piano, Chinese painting, badminton, and table tennis from ES2 Chapters 1–2.',
+    paragraphs: [
+      '外公和外婆住在另一个城市，我们不常见面，但是放假的时候一定会去看他们。',
+      '这个学期我开始学弹钢琴，每天练习三十分钟。姐姐喜欢画国画，她的画儿色彩很漂亮。',
+      '周末下午，我和表哥常常去体育馆打羽毛球，有时候也打乒乓球和网球。',
+    ],
+    translations: [
+      'My maternal grandparents live in another city, so we do not see each other often, but we always visit them during holidays.',
+      'This semester I started learning to play the piano and practice for thirty minutes every day. My older sister likes painting traditional Chinese art — her paintings have lovely colors.',
+      'On weekend afternoons, my cousin and I often go to the gym to play badminton, and sometimes we play table tennis and tennis too.',
+    ],
+  },
+  {
+    id: 'graded-es2-ch3',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 3',
+    chineseTitle: '周末看电影和养金鱼',
+    englishTitle: 'Watching Movies and Keeping Goldfish',
+    intro: 'Besides…, TV programs, movies, and goldfish from ES2 Chapter 3.',
+    paragraphs: [
+      '除了写作业以外，我周末最喜欢和家人一起看电影。昨天晚上我们看了一部很有意思的中文电影。',
+      '爸爸喜欢看新闻节目，妈妈喜欢看做菜的电视节目。',
+      '客厅的桌子上有几条金鱼，它们在水里游来游去，非常安静也很可爱。',
+    ],
+    translations: [
+      'Besides doing homework, my favorite weekend activity is watching movies with my family. Last night we watched a very interesting Chinese film.',
+      'Dad likes watching news programs, and mom likes watching cooking shows on TV.',
+      'On the living room table there are several goldfish; they swim back and forth in the water, very quiet and adorable.',
+    ],
+  },
+  {
+    id: 'graded-es2-ch4-5',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 4–5',
+    chineseTitle: '中国的四季和天气',
+    englishTitle: 'Four Seasons and Weather in China',
+    intro: 'Weather, wind, rain, snow, seasons, and Chinese cities from ES2 Chapters 4–5.',
+    paragraphs: [
+      '中国很大，不同城市的天气差别也很大。哈尔滨的冬天非常冷，常常刮大风、下大风雪，出门要戴帽子和手套。',
+      '杭州的春天很暖和，公园里有很多花。不过夏天比较热，有时候还会下大雨。',
+      '广州的冬天很少下雪，天气一直很温和。你最喜欢哪个季节？',
+    ],
+    translations: [
+      'China is huge, and the weather differs a lot between cities. Winter in Harbin is freezing, often with strong wind and snowstorms — you have to wear a hat and gloves to go out.',
+      'Spring in Hangzhou is warm, with lots of flowers in the parks. Summer is quite hot, though, and sometimes it rains heavily.',
+      'It seldom snows in Guangzhou in winter, and the weather stays mild. Which season do you like best?',
+    ],
+  },
+  {
+    id: 'graded-es2-ch6',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 6',
+    chineseTitle: '感冒发烧的一天',
+    englishTitle: 'A Day with a Cold and Fever',
+    intro: 'Illness, fever, stomachache, seeing a doctor, and rest from ES2 Chapter 6.',
+    paragraphs: [
+      '昨天外面刮大风，我穿得太少，今天早上起床觉得头很疼，也有点儿发烧。',
+      '妈妈摸了摸我的额头说：“你感冒了，今天不要去学校了，我带你去看医生。”',
+      '医生给我开了药，告诉我多喝热水、好好休息。我对医生说谢谢，医生笑着说：“不用谢，祝你早日康复！”',
+    ],
+    translations: [
+      'Yesterday it was very windy outside and I wore too little; this morning when I got up my head hurt and I had a slight fever.',
+      'Mom felt my forehead and said, "You caught a cold. Don’t go to school today — I will take you to see the doctor."',
+      'The doctor prescribed medicine and told me to drink plenty of warm water and get good rest. I thanked the doctor, who smiled and said, "You’re welcome — get well soon!"',
+    ],
+  },
+  {
+    id: 'graded-es2-ch7-8',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 7–8',
+    chineseTitle: '我的国际学校和课程',
+    englishTitle: 'My International School and Classes',
+    intro: 'School campus, sports ground, languages, and school subjects from ES2 Chapters 7–8.',
+    paragraphs: [
+      '我在一所国际学校上学，学校很大，有图书馆、体育馆和一个漂亮的操场。',
+      '我们一共有八门课：汉语、英语、法语、数学、化学、地理、电脑和家政。',
+      '每天上午八点半开始上课，一节课四十五分钟。我最喜欢汉语课和电脑课，因为老师讲得很有趣。',
+    ],
+    translations: [
+      'I go to an international school. The school is big, with a library, a gymnasium, and a nice sports ground.',
+      'We have eight subjects altogether: Chinese, English, French, math, chemistry, geography, computer science, and home economics.',
+      'Classes start at 8:30 every morning, and each lesson lasts 45 minutes. My favorite classes are Chinese and computer science because the teachers make them so interesting.',
+    ],
+  },
+  {
+    id: 'graded-es2-ch9',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 9',
+    chineseTitle: '打电话约时间',
+    englishTitle: 'Calling to Make Plans',
+    intro: 'Phone calls, apologies, office, and free time from ES2 Chapter 9.',
+    paragraphs: [
+      '下午我给老师办公室打电话，可是打错了号码。我连忙说：“对不起，我打错了！”对方说：“没关系。”',
+      '接着我给好朋友小明打电话，问他星期六下午有没有空儿一起去图书馆。',
+      '小明说：“星期六上午我没空儿，但是下午三点可以！”我们约好在图书馆门口见面。',
+    ],
+    translations: [
+      'In the afternoon I called the teacher’s office, but I dialed the wrong number. I quickly said, "I’m sorry, I got the wrong number!" The person replied, "No problem."',
+      'Next I called my good friend Xiaoming to ask if he had free time on Saturday afternoon to go to the library together.',
+      'Xiaoming said, "I’m not free Saturday morning, but 3:00 in the afternoon works!" We agreed to meet at the library entrance.',
+    ],
+  },
+  {
+    id: 'graded-es2-ch10-11',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 10–11',
+    chineseTitle: '早饭和各种水果',
+    englishTitle: 'Breakfast and All Kinds of Fruit',
+    intro: 'Breakfast foods, steamed buns, soy milk, fried rice, fruits & vegetables from ES2 Chapters 10–11.',
+    paragraphs: [
+      '每天早上我喜欢吃热乎乎的包子，配一杯豆浆或者一杯果汁。周末的时候，爸爸还会给我们做炒饭和炒面。',
+      '中午妈妈问我：“今天想吃米饭还是比萨饼？”我说想吃中餐，还要多吃蔬菜！',
+      '饭后我们吃了各种水果，有甜的草莓、新鲜的橙子，还有清爽的黄瓜和西瓜。',
+    ],
+    translations: [
+      'Every morning I like eating piping hot steamed buns with a cup of soy milk or fruit juice. On weekends, dad also makes stir-fried rice and stir-fried noodles for us.',
+      'At noon mom asked me, "Do you want rice or pizza today?" I said I wanted Chinese food and plenty of vegetables!',
+      'After the meal we ate all kinds of fruit — sweet strawberries, fresh oranges, plus crisp cucumber and watermelon.',
+    ],
+  },
+  {
+    id: 'graded-es2-ch12',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 12',
+    chineseTitle: '菜市场和海鲜饭店',
+    englishTitle: 'The Food Market and Seafood Restaurant',
+    intro: 'Food market, shopping, dishes, seafood, and red bean dessert from ES2 Chapter 12.',
+    paragraphs: [
+      '星期六早上，我陪妈妈去菜市场买菜。菜市场里人很多，蔬菜和水果都很新鲜。',
+      '晚上外公过生日，我们一家人去一家有名的海鲜饭店吃饭。',
+      '我们点了清蒸鱼、炒青菜，还有妈妈最喜欢的红豆汤。这里的饭菜非常好吃，大家都很满意！',
+    ],
+    translations: [
+      'On Saturday morning, I went with mom to the food market to buy groceries. The market was lively, and the vegetables and fruit were very fresh.',
+      'In the evening it was grandpa’s birthday, so our whole family went to a famous seafood restaurant for dinner.',
+      'We ordered steamed fish, stir-fried greens, and mom’s favorite red bean soup. The food here was delicious, and everyone left happy!',
+    ],
+  },
+  {
+    id: 'graded-es2-ch13-14',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 13–14',
+    chineseTitle: '参观我家的新房子',
+    englishTitle: 'Touring Our New House',
+    intro: 'House layout, floors, kitchen, garden, fridge, and furniture from ES2 Chapters 13–14.',
+    paragraphs: [
+      '我家住在一栋两层的小房子里，房子前面有一个车库，后面有一个漂亮的小花园。',
+      '一楼是客厅、餐厅和厨房。厨房里有大冰箱和电炉，客厅里放着沙发、茶几和电视柜。',
+      '二楼有三个房间。我的房间虽然不大，但是有一张舒服的单人床和一张写作业的大书桌。',
+    ],
+    translations: [
+      'My family lives in a two-story house, with a garage in front and a lovely little garden in the back.',
+      'The first floor has the living room, dining room, and kitchen. Inside the kitchen are a big fridge and an electric stove, and the living room has a sofa, tea table, and TV cupboard.',
+      'The second floor has three rooms. Although my room is not big, it has a comfortable single bed and a large desk for homework.',
+    ],
+  },
+  {
+    id: 'graded-es2-ch15',
+    deckGroup: 'ES2',
+    levelLabel: 'ES 2 · Ch 15',
+    chineseTitle: '搬家以后去超市和电影院',
+    englishTitle: 'After Moving: Supermarket and Cinema',
+    intro: 'Moving house, neighborhood landmarks, directions, taxi, and distance from ES2 Chapter 15.',
+    paragraphs: [
+      '上个月我们搬家了，新家附近非常方便！小区对面就有一家大超市，走路大约五分钟就能到。',
+      '从我家坐公共汽车十五分钟可以到电影院，如果打出租车只要八分钟。',
+      '周末我打算请朋友来新家玩，然后再一起去对面的超市买零食，晚上去看电影！',
+    ],
+    translations: [
+      'Last month we moved house, and the new neighborhood is super convenient! Right opposite our complex is a big supermarket — about a five-minute walk.',
+      'From my home it takes fifteen minutes by bus to reach the cinema, or only eight minutes by taxi.',
+      'This weekend I plan to invite friends over to the new house, then walk to the supermarket across the street for snacks and see a movie at night!',
+    ],
+  },
+
+  // ===================== HSK 1 GRADED STORIES =====================
+  {
+    id: 'graded-hsk1-day',
+    deckGroup: 'HSK1',
+    levelLabel: 'HSK 1 · Daily Life',
+    chineseTitle: '我的一天',
+    englishTitle: 'My Typical Day',
+    intro: 'Core HSK 1 verbs, time words, eating, working, and studying.',
+    paragraphs: [
+      '早上七点我起床，喝一杯水，吃一点儿早饭。八点我坐车去公司工作。',
+      '中午十二点，我和同事一起吃午饭。我们喜欢吃米饭和菜，有时候也喝茶。',
+      '晚上七点我回家，先看半个小时书，再学习汉语，十一点睡觉。',
+    ],
+    translations: [
+      'At 7:00 in the morning I get up, drink a glass of water, and eat a little breakfast. At 8:00 I take a ride to the company for work.',
+      'At 12:00 noon, my colleagues and I eat lunch together. We like eating rice and dishes, and sometimes we drink tea too.',
+      'At 7:00 in the evening I go home, read for half an hour first, then study Chinese, and go to sleep at 11:00.',
+    ],
+  },
+  {
+    id: 'graded-hsk1-shopping',
+    deckGroup: 'HSK1',
+    levelLabel: 'HSK 1 · Shopping',
+    chineseTitle: '去商店买东西',
+    englishTitle: 'Shopping at the Store',
+    intro: 'Essential HSK 1 shopping phrases, prices, numbers, and polite expressions.',
+    paragraphs: [
+      '今天下午我和朋友去商店买东西。我想买一件新衣服和一杯咖啡。',
+      '我问服务员：“这件衣服多少钱？”服务员说：“两百块。”我觉得不太贵，就买了。',
+      '朋友买了几个苹果和两本书。我们都很高兴，一起坐车回家了。',
+    ],
+    translations: [
+      'This afternoon my friend and I went to the store to buy things. I wanted to buy a new piece of clothing and a cup of coffee.',
+      'I asked the clerk, "How much is this piece of clothing?" The clerk said, "Two hundred yuan." I felt it was not too expensive, so I bought it.',
+      'My friend bought several apples and two books. We were both very happy and rode home together.',
+    ],
+  },
+  {
+    id: 'graded-hsk1-restaurant',
+    deckGroup: 'HSK1',
+    levelLabel: 'HSK 1 · Food',
+    chineseTitle: '在饭馆点菜',
+    englishTitle: 'Ordering at a Restaurant',
+    intro: 'Ordering food and drinks, taste words, and dining with friends (HSK 1).',
+    paragraphs: [
+      '今天晚上，我和两个朋友去一家中国饭馆吃饭。饭馆里人很多，很热闹。',
+      '我们点了一碗面条、一盘饺子和三个热菜，还喝了两杯热茶。',
+      '这里的菜非常好吃，也不贵。吃完饭以后，我们对服务员说谢谢，然后一起走路回家。',
+    ],
+    translations: [
+      'Tonight two friends and I went to a Chinese restaurant for dinner. There were many people in the restaurant, very lively.',
+      'We ordered a bowl of noodles, a plate of dumplings, and three hot dishes, plus two cups of hot tea.',
+      'The food here is super delicious and not expensive. After finishing dinner, we thanked the server and walked home together.',
+    ],
+  },
+  {
+    id: 'graded-hsk1-friend',
+    deckGroup: 'HSK1',
+    levelLabel: 'HSK 1 · People',
+    chineseTitle: '我的中国朋友',
+    englishTitle: 'My Chinese Friend',
+    intro: 'Introducing a friend, languages, living in China, and studying together (HSK 1).',
+    paragraphs: [
+      '我有一个很好的中国朋友，她叫李明，她是北京人。她会说汉语，也会说一点儿英语。',
+      '每个星期三晚上，她教我说汉语，我教她说英语。我们常常一起喝茶、聊天。',
+      '认识她以后，我的汉语进步了很多，我非常感谢她！',
+    ],
+    translations: [
+      'I have a very good Chinese friend named Li Ming from Beijing. She speaks Chinese and also speaks a little English.',
+      'Every Wednesday evening, she teaches me Chinese and I teach her English. We often drink tea and chat together.',
+      'Since meeting her, my Chinese has improved a lot, and I am very grateful to her!',
+    ],
+  },
+
+  // ===================== HSK 2 GRADED STORIES =====================
+  {
+    id: 'graded-hsk2-shanghai',
+    deckGroup: 'HSK2',
+    levelLabel: 'HSK 2 · Travel',
+    chineseTitle: '坐火车去上海',
+    englishTitle: 'Taking the Train to Shanghai',
+    intro: 'Holiday travel, comparing transport, shopping, and weather (HSK 2).',
+    paragraphs: [
+      '这个假期我和家人打算坐火车去上海旅游。虽然坐飞机更快，但是坐火车可以看外面的风景。',
+      '上海有很多高楼，也有很多漂亮的商店。妈妈想买新衣服，我想去书店买几本中文书。',
+      '我们准备住三天，希望每天都是晴天！',
+    ],
+    translations: [
+      'This holiday my family and I plan to take the train to travel to Shanghai. Although flying is faster, taking the train lets us see the scenery outside.',
+      'Shanghai has many tall buildings and many pretty shops. Mom wants to buy new clothes, and I want to go to a bookstore to buy a few Chinese books.',
+      'We plan to stay for three days — I hope every day is sunny!',
+    ],
+  },
+  {
+    id: 'graded-hsk2-running',
+    deckGroup: 'HSK2',
+    levelLabel: 'HSK 2 · Health',
+    chineseTitle: '每天早上在公园跑步',
+    englishTitle: 'Morning Runs in the Park',
+    intro: 'Exercise, waking up early, health, and building a routine (HSK 2).',
+    paragraphs: [
+      '以前我很少运动，每天下班回家就看电视、玩手机，常常觉得很累。',
+      '从上个月开始，我决定每天早上六点半起床，去家附近的公园跑步三十分钟。',
+      '公园里的空气很新鲜，有很多老人也在那里散步、跳舞。跑完步以后，我一天都觉得很有精神！',
+    ],
+    translations: [
+      'Before, I rarely exercised — every day after work I just watched TV and played on my phone, and often felt very tired.',
+      'Starting last month, I decided to wake up at 6:30 every morning and run in the park near my home for thirty minutes.',
+      'The air in the park is very fresh, and many older folks walk and dance there too. After finishing my run, I feel energized all day!',
+    ],
+  },
+  {
+    id: 'graded-hsk2-airport',
+    deckGroup: 'HSK2',
+    levelLabel: 'HSK 2 · Travel',
+    chineseTitle: '去机场接朋友',
+    englishTitle: 'Picking Up a Friend at the Airport',
+    intro: 'Airport, waiting for a flight, gifts, and catching up with an old friend (HSK 2).',
+    paragraphs: [
+      '今天下午，我的老朋友从泰国坐飞机来中国旅游，我早早就开车去机场接他。',
+      '飞机晚了二十分钟才到。看到他走出出口的时候，我们高兴地互相招手。',
+      '他给我带了泰国茶叶和小点心。晚上我带他去吃正宗的火锅，我们聊到很晚。',
+    ],
+    translations: [
+      'This afternoon my old friend flew from Thailand to visit China, so I drove to the airport early to pick him up.',
+      'The plane arrived twenty minutes late. When I saw him walk out of the exit, we happily waved to each other.',
+      'He brought me Thai tea and snacks. In the evening I took him out for authentic hotpot, and we talked until late.',
+    ],
+  },
+  {
+    id: 'graded-hsk2-gift',
+    deckGroup: 'HSK2',
+    levelLabel: 'HSK 2 · Family',
+    chineseTitle: '给妈妈准备生日礼物',
+    englishTitle: 'Preparing a Birthday Gift for Mom',
+    intro: 'Preparing a surprise gift, cooking dinner, and celebrating family (HSK 2).',
+    paragraphs: [
+      '下个星期二是妈妈的生日，我和弟弟想给她准备一个特别的惊喜。',
+      '我们去商场帮妈妈选了一条漂亮的围巾，还买了一束她最喜欢的鲜花。',
+      '生日那天晚上，我和弟弟一起在厨房做了一顿简单的晚饭。妈妈虽然很意外，但是笑得非常开心！',
+    ],
+    translations: [
+      'Next Tuesday is mom’s birthday, and my younger brother and I wanted to prepare a special surprise for her.',
+      'We went to the mall to pick out a pretty scarf for mom and bought a bouquet of her favorite fresh flowers.',
+      'On the evening of her birthday, my brother and I cooked a simple dinner together in the kitchen. Mom was really surprised and smiled so happily!',
+    ],
+  },
+
+  // ===================== HSK 3 GRADED STORIES =====================
+  {
+    id: 'graded-hsk3-dumplings',
+    deckGroup: 'HSK3',
+    levelLabel: 'HSK 3 · Cooking',
+    chineseTitle: '第一次自己包饺子',
+    englishTitle: 'Making Dumplings for the First Time',
+    intro: 'Cooking step by step, trying something new, and sharing with family (HSK 3).',
+    paragraphs: [
+      '以前我只吃过妈妈包的饺子，从来没有自己做过。上个星期天，我决定学着包一次饺子。',
+      '刚开始的时候，我包得不太好看，有几个饺子下锅以后还破了。但是妈妈耐心地教我怎么放馅、怎么捏边。',
+      '半个小时以后，我包的饺子越来越漂亮。虽然有点儿累，但是吃到自己包的饺子，觉得比饭馆的还香！',
+    ],
+    translations: [
+      'Before, I had only ever eaten dumplings made by mom and had never made them myself. Last Sunday, I decided to learn how to wrap dumplings.',
+      'At first, mine did not look very nice, and a few even broke in the pot. But mom patiently showed me how to add the filling and pinch the edges.',
+      'Half an hour later, my dumplings looked better and better. Although I was a bit tired, eating dumplings I made myself tasted even better than a restaurant!',
+    ],
+  },
+  {
+    id: 'graded-hsk3-cafe',
+    deckGroup: 'HSK3',
+    levelLabel: 'HSK 3 · Study',
+    chineseTitle: '在安静的咖啡馆学中文',
+    englishTitle: 'Studying Chinese in a Quiet Café',
+    intro: 'Study habits, flashcards, writing characters, and staying consistent (HSK 3).',
+    paragraphs: [
+      '每天下班或者放学以后，我喜欢去街角那家安静的咖啡馆学习二十分钟中文。',
+      '我会先复习昨天学过的生词，再认真写几个汉字，最后读一篇短短的中文故事。',
+      '以前我觉得汉字很难记，但是后来发现，了解偏旁和部件的意思以后，很多字一下子就变得清楚多了。',
+    ],
+    translations: [
+      'Every day after work or school, I like going to the quiet café on the street corner to study Chinese for twenty minutes.',
+      'First I review the new words I studied yesterday, then carefully write a few characters, and finally read a short Chinese story.',
+      'I used to think Chinese characters were hard to remember, but later I discovered that once you understand the radicals and components, many characters suddenly become much clearer.',
+    ],
+  },
+  {
+    id: 'graded-hsk3-phone',
+    deckGroup: 'HSK3',
+    levelLabel: 'HSK 3 · Modern Life',
+    chineseTitle: '手机和我们的生活',
+    englishTitle: 'Smartphones and Our Daily Lives',
+    intro: 'Technology, convenience, paying with phones, and balancing screen time (HSK 3).',
+    paragraphs: [
+      '现在手机几乎成了每个人出门必带的东西。不管是买东西、坐地铁还是看地图，用手机都非常方便。',
+      '不过，如果每天花太多时间刷手机，不仅眼睛会不舒服，而且会少了很多和身边人聊天的时间。',
+      '所以我现在养成了一个新习惯：晚上十点以后把手机放远一点，安静地看一会儿书再休息。',
+    ],
+    translations: [
+      'Nowadays a smartphone has become something almost everyone brings whenever they go out. Whether shopping, riding the subway, or checking a map, a phone makes it super convenient.',
+      'However, if you spend too much time scrolling on your phone every day, not only do your eyes feel uncomfortable, you also miss time chatting with the people around you.',
+      'So I started a new habit: after 10:00 at night I put my phone farther away, quietly read a book for a while, and then rest.',
+    ],
+  },
+  {
+    id: 'graded-hsk3-habit',
+    deckGroup: 'HSK3',
+    levelLabel: 'HSK 3 · Habits',
+    chineseTitle: '每天坚持十分钟',
+    englishTitle: 'Sticking to Ten Minutes a Day',
+    intro: 'Consistency, language learning, small goals, and long-term progress (HSK 3).',
+    paragraphs: [
+      '很多人刚开始学外语的时候，总是想一天背一百个生词，可是坚持不到一个星期就觉得太累，放弃了。',
+      '其实，学语言最重要的是每天坚持。哪怕每天只学十到十五分钟，只要不中断，一年下来也能记住几百个词。',
+      '当你某一天突然发现自己不用查词典也能看懂一段中文时，那种成就感真的非常棒！',
+    ],
+    translations: [
+      'When many people first start learning a foreign language, they try to memorize a hundred new words a day, but within a week they get exhausted and give up.',
+      'Actually, the most important thing in language learning is daily consistency. Even just ten to fifteen minutes a day, without skipping, lets you remember hundreds of words over a year.',
+      'When one day you suddenly realize you can understand a Chinese passage without checking the dictionary, that sense of achievement feels truly amazing!',
+    ],
+  },
+
+  // ===================== HSK 4 BONUS STORY =====================
+  {
+    id: 'graded-hsk4-bookstore',
+    deckGroup: 'HSK4',
+    levelLabel: 'HSK 4 · Culture',
+    chineseTitle: '周末的旧书店',
+    englishTitle: 'The Weekend Secondhand Bookstore',
+    intro: 'Exploring an old neighborhood bookshop, reading paper books, and slowing down.',
+    paragraphs: [
+      '离我家不远有一条老街，街边藏着一家开了二十多年的旧书店。每到下雨的周末，我就喜欢去那里逛一逛。',
+      '书店里的书架一直排到天花板，空气里有淡淡的纸香味。老板是一位爱喝茶的老人，他几乎记得每一本书放在哪里。',
+      '在这个什么都很快的时代，找一个安静的下午翻翻旧书、做点笔记，真是一种简单又让人放松的享受。',
+    ],
+    translations: [
+      'Not far from my home is an old street with a secondhand bookstore that has been open for over twenty years. On rainy weekends, I love wandering over there.',
+      'The shelves reach all the way to the ceiling, and the air carries a faint scent of paper. The owner is an older gentleman who loves tea and remembers where almost every single book sits.',
+      'In an age when everything moves so fast, finding a quiet afternoon to flip through old books and jot down a few notes is a simple and deeply relaxing pleasure.',
+    ],
+  },
+];
+
+export const GRADED_OFFLINE_ARTICLES = RAW_GRADED_ARTICLES.map((a) => ({
+  ...a,
+  source: 'starter',
+  sourceName: 'Graded Library',
+  charCount: a.paragraphs.reduce((sum, p) => sum + countCjkChars(p), 0),
+}));
+
+export const CURATED_WIKI_TOPICS = ['北京', '上海', '饺子', '中国茶', '大熊猫', '春节', '故宫', '长城'];

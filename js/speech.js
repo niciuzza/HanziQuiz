@@ -55,7 +55,7 @@ export function initSpeech(){
   } catch (e) {}
 }
 
-export function speak(text){
+export function speak(text, options = {}){
   const clean = String(text || '').trim();
   if (!clean) return;
   try {
@@ -67,11 +67,17 @@ export function speak(text){
     const u = new SpeechSynthesisUtterance(clean);
     u.lang = (voice && voice.lang) || 'zh-CN';
     if (voice) u.voice = voice;
-    u.rate = 0.85;
+    u.rate = typeof options.rate === 'number' ? options.rate : 0.85;
     // Keep a module-level reference so Chromium doesn't GC the utterance mid-playback
     activeUtterance = u;
-    u.onend = () => { if (activeUtterance === u) activeUtterance = null; };
-    u.onerror = () => { if (activeUtterance === u) activeUtterance = null; };
+    u.onend = () => {
+      if (activeUtterance === u) activeUtterance = null;
+      if (typeof options.onEnd === 'function') options.onEnd();
+    };
+    u.onerror = () => {
+      if (activeUtterance === u) activeUtterance = null;
+      if (typeof options.onEnd === 'function') options.onEnd();
+    };
 
     const playNow = () => {
       try {

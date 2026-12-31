@@ -75,7 +75,7 @@ export function wordsWithComponent(piece, pool, charsMap = defaultChars()){
   return pool.filter((w) => Array.from(w.c).some((ch) => ch === piece || built.has(ch)));
 }
 
-export function buildCharBreakdownElement(ch, onOpenPiece, charsMap = defaultChars(), compMap = defaultComponents()){
+export function buildCharBreakdownElement(ch, onOpenPiece, charsMap = defaultChars(), compMap = defaultComponents(), knownSet = null){
   const entry = charsMap[ch];
   if (!entry) return null;
   const pieces = charPieces(ch, charsMap);
@@ -87,8 +87,9 @@ export function buildCharBreakdownElement(ch, onOpenPiece, charsMap = defaultCha
   const roleOf = (p) => (hasRoles && p === entry.s) ? 'semantic' : (hasRoles && p === entry.f) ? 'phonetic' : '';
   const chip = (p) => {
     const tappable = hasComponentFamily(p, charsMap);
-    return `<span class="cb-piece ${roleOf(p)}${tappable ? ' tappable' : ''}"`
-      + `${tappable ? ` data-piece="${escapeHTML(p)}" role="button" tabindex="0"` : ''}>${escapeHTML(p)}</span>`;
+    const known = !!(knownSet && knownSet.has(p));
+    return `<span class="cb-piece ${roleOf(p)}${tappable ? ' tappable' : ''}${known ? ' is-known' : ''}"`
+      + `${tappable ? ` data-piece="${escapeHTML(p)}" role="button" tabindex="0"` : ''}>${escapeHTML(p)}${known ? '<span class="cb-known-tick" aria-label="Known">✓</span>' : ''}</span>`;
   };
   const box = document.createElement('div');
   box.className = 'char-breakdown-item';

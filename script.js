@@ -25,12 +25,22 @@ import { setupPwaController } from './js/pwa.js';
 import {
   playCorrectSfx, playComboSfx, playSoftMissSfx, playFlipSfx, playCompleteSfx,
 } from './js/sfx.js';
+import {
+  deriveWordStatus, computeKnownComponentSet, knownPartsForWord,
+  getDeckUnits, computeDeckCoverage,
+} from './js/learning.js';
+import { createCharGridController } from './js/char-grid-ui.js';
+import { createReaderController } from './js/reader-ui.js';
 
 const STORAGE_KEY = 'hsk-vocab-words';
 const STATS_KEY = 'hsk-vocab-stats';
 const SESSION_KEY = 'hsk-vocab-session';
 const SRS_KEY = 'hsk-vocab-srs';
 const ACTIVITY_KEY = 'hsk-vocab-activity';
+const STATUS_KEY = 'hsk-vocab-status';
+const NOTES_KEY = 'hsk-vocab-notes';
+const KNOWN_COMP_KEY = 'hsk-vocab-known-components';
+const SAVED_ARTICLES_KEY = 'hsk-vocab-reader-saved';
 const FLASHCARD_SESSION_KEY = 'hsk-vocab-flashcard-session';
 const LAST_STUDY_MODE_KEY = 'hsk-vocab-last-study-mode'; // 'quiz' or 'flashcards' — which resumable session to prefer on load if both exist
 const CHAPTER_PROGRESS_KEY = 'hsk-vocab-chapter-progress'; // { [listTag]: chapterNumber } — "studied through chapter N", set explicitly in Settings/end-of-session, never inferred from whatever's browsed in the picker
@@ -84,13 +94,36 @@ function submitTypedCharacters(e){
 function renderCharBreakdown(section, container, word){
   container.innerHTML = '';
   const seen = new Set();
+  const knownSet = getKnownComponentSet();
   Array.from(word).forEach(ch => {
     if (seen.has(ch)) return;
     seen.add(ch);
-    const block = buildCharBreakdownElement(ch, pushComponentFamily);
+    const block = buildCharBreakdownElement(ch, pushComponentFamily, undefined, undefined, knownSet);
     if (block) container.appendChild(block);
   });
+  const summaryEl = document.getElementById('detailKnownSummary');
+  if (summaryEl) {
+    const parts = knownPartsForWord(word, knownSet);
+    const knownCount = parts.filter((p) => p.known).length;
+    summaryEl.textContent = parts.length ? `${knownCount}/${parts.length} parts known` : '';
+  }
   section.classList.toggle('hidden', container.children.length === 0);
+}
+function renderKnownPartsStrip(containerId, wordChar){
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  const parts = knownPartsForWord(wordChar, getKnownComponentSet());
+  if (parts.length === 0) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+    return;
+  }
+  box.innerHTML = parts.map((p) => `<span class="known-part-pill${p.known ? ' is-known' : ''}">`
+    + `<span class="known-part-sym">${escapeHTML(p.symbol)}</span>`
+    + (p.gloss ? `<span>${escapeHTML(p.gloss)}</span>` : '')
+    + (p.known ? '<span>✓</span>' : '')
+    + '</span>').join('');
+  box.classList.remove('hidden');
 }
 function pushCurrentCharScreen(){
   if (screen === 'wordDetail') { const w = detailWord; charNavStack.push(() => { detailWord = w; showScreen('wordDetail'); }); }
@@ -128,20 +161,27 @@ let listFilterTags = new Set();
 let listFilterTopics = new Set(); // Word Decks' own topic filter — independent of Home's activeTopics
 let overlapOnly = false;
 let chapterTaggedOnly = false;
+let notesOnly = false;
+let learningOnly = false;
 const WORD_LIST_PAGE_SIZE = 100;
 let wordListRenderLimit = WORD_LIST_PAGE_SIZE;
 let searchDebounceTimer = null;
-let roundSize = 'all'; // 5|10|20|25|50|100|150|200|250|'all' — how many unique words make up the current round
+let roundSize = 10; // 5|10|20|50|'all' — how many unique words make up the current round
 let roundKeys = null; // array of statKeys in the current round, or null if not yet rolled
 let roundDoneKeys = new Set(); // statKeys answered correctly in the current round (separate from lifetime statsMap)
 let roundMissedKeys = new Set(); // statKeys missed ("wrong" or "don't know") in the current round
-const ROUND_SIZES = [5, 10, 20, 25, 50, 100, 150, 200, 250];
+const ROUND_SIZES = [5, 10, 20, 50];
 let quizCombo = 0;
 let quizBestCombo = 0;
-let activeProgressTab = 'mastered'; // 'mastered' | 'flashcard' | 'writing' | 'wrong' | 'dontknow'
+let activeProgressView = 'grid'; // 'grid' | 'overview'
+let activeProgressTab = 'learning'; // 'learning' | 'mastered' | 'flashcard' | 'writing' | 'wrong' | 'dontknow'
 let progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
 let progressTags = new Set(); // My Progress's list filter; empty means "all lists"
-let screen = 'home'; // 'home' | 'learningHome' | 'wordDecks' | 'myProgress' | 'quiz' | ...
+let statusMap = {}; // key (c::m) -> 'new' | 'learning' | 'known'
+let notesMap = {}; // key (c::m) -> personal memory note (mnemonic)
+let manualKnownComponents = []; // array of component characters manually marked known
+let savedArticles = []; // offline saved/pasted Reader articles
+let screen = 'home'; // 'home' | 'learningHome' | 'reader' | 'wordDecks' | 'myProgress' | 'quiz' | ...
 let screenBeforeSettings = 'home';
 let screenBeforeFlashcards = 'learningHome';
 let quizAutoAdvanceTimer = null;
@@ -154,8 +194,8 @@ let familyComponent = null; // the component whose family the Component screen i
 let familyTags = new Set(); // that screen's own list filter; empty means every list
 
 /* ---------- Learning Mode: chapter-by-chapter flashcard review (separate from the quiz) ---------- */
-let learningList = null; // built-in list tag currently picked, e.g. 'ES1', or null if none yet
-let learningChapters = new Set(); // chapter numbers explicitly ticked in the chip picker
+let learningList = 'ES1'; // built-in list tag currently picked (ES1 default for Chapter Roadmap)
+let learningChapters = new Set([1]); // chapter/unit numbers explicitly ticked in the roadmap grid
 let learningCumulative = false; // "include all chapters before this one too"
 let chapterProgress = {}; // { [listTag]: chapterNumber } — see CHAPTER_PROGRESS_KEY; independent of learningChapters/learningCumulative, which are just this session's browsing selection
 let flashcardPool = [];
@@ -280,6 +320,71 @@ function recordActivity(){
     keys.sort().slice(0, keys.length - 400).forEach((oldKey) => { delete activityMap[oldKey]; });
   }
   saveActivity();
+}
+
+/* ---------- 3-state status, personal memory notes, known components, saved Reader articles ---------- */
+function loadExtraLearningData(){
+  try {
+    const s = JSON.parse(localStorage.getItem(STATUS_KEY) || '{}');
+    statusMap = isPlainObject(s) ? s : {};
+  } catch (e) { statusMap = {}; }
+  try {
+    const n = JSON.parse(localStorage.getItem(NOTES_KEY) || '{}');
+    notesMap = isPlainObject(n) ? n : {};
+  } catch (e) { notesMap = {}; }
+  try {
+    const k = JSON.parse(localStorage.getItem(KNOWN_COMP_KEY) || '[]');
+    manualKnownComponents = Array.isArray(k) ? k : [];
+  } catch (e) { manualKnownComponents = []; }
+  try {
+    const a = JSON.parse(localStorage.getItem(SAVED_ARTICLES_KEY) || '[]');
+    savedArticles = Array.isArray(a) ? a : [];
+  } catch (e) { savedArticles = []; }
+}
+function saveStatusMap(){ try { localStorage.setItem(STATUS_KEY, JSON.stringify(statusMap)); } catch (e) {} }
+function saveNotesMap(){ try { localStorage.setItem(NOTES_KEY, JSON.stringify(notesMap)); } catch (e) {} }
+function saveKnownComponents(){ try { localStorage.setItem(KNOWN_COMP_KEY, JSON.stringify(manualKnownComponents)); } catch (e) {} }
+function saveSavedArticles(){ try { localStorage.setItem(SAVED_ARTICLES_KEY, JSON.stringify(savedArticles.slice(0, 30))); } catch (e) {} }
+
+function setWordStatus(key, nextStatus){
+  if (!key) return;
+  statusMap[key] = nextStatus;
+  saveStatusMap();
+}
+function batchSetWordStatus(keys, nextStatus){
+  (keys || []).forEach((k) => { statusMap[k] = nextStatus; });
+  saveStatusMap();
+}
+function setWordNote(key, text){
+  const clean = String(text || '').trim();
+  if (!clean) delete notesMap[key];
+  else notesMap[key] = clean;
+  saveNotesMap();
+}
+function toggleKnownComponent(symbol){
+  if (!symbol) return;
+  if (manualKnownComponents.includes(symbol)) {
+    manualKnownComponents = manualKnownComponents.filter((s) => s !== symbol);
+  } else {
+    manualKnownComponents = [...manualKnownComponents, symbol];
+  }
+  saveKnownComponents();
+}
+function getKnownComponentSet(){
+  return computeKnownComponentSet(combinedPool(), statusMap, manualKnownComponents);
+}
+function toggleSaveArticle(article, forceAdd = false){
+  const exists = savedArticles.some((a) => a.id === article.id);
+  if (exists && !forceAdd) {
+    savedArticles = savedArticles.filter((a) => a.id !== article.id);
+  } else if (!exists) {
+    savedArticles = [{ ...article, savedAt: Date.now() }, ...savedArticles].slice(0, 30);
+  }
+  saveSavedArticles();
+}
+function deleteSavedArticle(id){
+  savedArticles = savedArticles.filter((a) => a.id !== id);
+  saveSavedArticles();
 }
 
 /* ---------- session (score + which lists/round are active, so a reload resumes the game) ---------- */
@@ -580,17 +685,19 @@ function renderTagRow(containerId, tags){
     if (cls === 'custom-tag') btn.style.setProperty('--tag-hue', tagHue(t));
     const count = counts.get(t) || 0;
     const icon = deckIconHTML(t);
-    btn.innerHTML = `<span class="deck-card-check" aria-hidden="true">✓</span>`
-      + `<span class="deck-card-icon" aria-hidden="true">${icon}</span>`
-      + `<span class="deck-card-title">${escapeHTML(t)}</span>`
-      + `<span class="deck-card-count">${count} word${count === 1 ? '' : 's'}</span>`;
+    btn.innerHTML = `<span class="ai-deck-left"><span class="ai-deck-icon" aria-hidden="true">${icon}</span><span class="ai-deck-name">${escapeHTML(t)}</span></span>`
+      + `<span class="ai-deck-count">${count}</span>`;
     const refresh = () => {
       const selected = activeTags.has(t);
       btn.className = `deck-card ${cls}${selected ? ' active' : ''}`;
       btn.setAttribute('aria-pressed', String(selected));
     };
     btn.onclick = () => {
-      if (activeTags.has(t)) activeTags.delete(t); else activeTags.add(t);
+      if (activeTags.has(t)) {
+        if (activeTags.size > 1) activeTags.delete(t);
+      } else {
+        activeTags.add(t);
+      }
       clearRoundState();
       saveSession();
       renderTagOptions();
@@ -604,15 +711,16 @@ function renderTagRow(containerId, tags){
 
 function renderRoundSizeOptions(){
   const taggedPool = filteredPool();
-  const options = [...ROUND_SIZES.filter(n => n <= taggedPool.length), 'all'];
+  const options = [...ROUND_SIZES, 'all'];
   if (roundSize !== 'all' && !options.includes(roundSize)) {
-    roundSize = 'all';
+    roundSize = 10;
     saveSession();
   }
   const row = document.getElementById('roundSizeRow');
   row.innerHTML = '';
   options.forEach(opt => {
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.textContent = opt === 'all' ? 'All' : String(opt);
     const refresh = () => {
       btn.className = roundSize === opt ? 'active' : '';
@@ -622,6 +730,7 @@ function renderRoundSizeOptions(){
       clearRoundState();
       saveSession();
       renderRoundSizeOptions();
+      updateHomePoolCount();
     };
     refresh();
     row.appendChild(btn);
@@ -631,23 +740,35 @@ function renderRoundSizeOptions(){
 function renderHomeActionCard(){
   const stats = computeCheckinStats(activityMap);
   const goal = prefs.state.dailyGoal;
-  const pct = Math.min(1, stats.todayCount / goal);
+  const pctNum = Math.min(100, Math.round((stats.todayCount / Math.max(1, goal)) * 100));
   const ringFill = document.getElementById('dailyGoalRingFill');
   if (ringFill) {
-    ringFill.setAttribute('stroke-dashoffset', (163.36 * (1 - pct)).toFixed(2));
+    ringFill.setAttribute('stroke-dashoffset', (163.36 * (1 - pctNum / 100)).toFixed(2));
     ringFill.classList.toggle('is-complete', stats.todayCount >= goal);
   }
   const ringText = document.getElementById('dailyGoalRingText');
-  if (ringText) ringText.textContent = `${stats.todayCount}/${goal}`;
+  if (ringText) ringText.textContent = `${pctNum}%`;
+  const fracEl = document.getElementById('dailyGoalFraction');
+  if (fracEl) fracEl.textContent = `${stats.todayCount} / ${goal}`;
 
-  const remaining = Math.max(0, goal - stats.todayCount);
   const titleEl = document.getElementById('dailyGoalTitle');
   const subEl = document.getElementById('dailyGoalSub');
-  if (titleEl) titleEl.textContent = remaining === 0 ? 'Daily Goal complete! 🎉' : "Today's Goal";
+  const foxEl = document.getElementById('playHeroFox');
+  if (titleEl) {
+    titleEl.textContent = stats.todayCount >= goal
+      ? 'Daily goal complete!'
+      : stats.todayCount > 0
+      ? 'Keep your momentum going'
+      : 'Ready for a quick session?';
+  }
   if (subEl) {
-    subEl.textContent = remaining === 0
-      ? `Great job — ${stats.todayCount} word${stats.todayCount === 1 ? '' : 's'} reviewed today!`
-      : `${remaining} more word${remaining === 1 ? '' : 's'} to hit today's goal`;
+    const rem = Math.max(0, goal - stats.todayCount);
+    subEl.textContent = rem === 0
+      ? `Great job — ${stats.todayCount} word${stats.todayCount === 1 ? '' : 's'} practiced today!`
+      : `Guess meanings, hear native tones, flip cards, or practice stroke order (${rem} left for today's goal).`;
+  }
+  if (foxEl) {
+    foxEl.src = stats.todayCount >= goal ? 'icons/fox/fox-cheer.png' : 'icons/fox/fox-tab-quiz.png';
   }
 
   const streakEl = document.getElementById('homeStreakPill');
@@ -656,24 +777,41 @@ function renderHomeActionCard(){
   const scopeEl = document.getElementById('quickQuizScopeText');
   if (scopeEl) {
     const selected = [...activeTags];
-    scopeEl.textContent = selected.length ? selected.join(' · ') : 'HSK1 (default)';
+    scopeEl.textContent = `Today's practice · ${selected.length ? selected.join(' + ') : 'HSK1'}`;
   }
 
-  const dueWords = combinedPool().filter(isDue);
+  const all = combinedPool();
+  const covAll = computeDeckCoverage(all, statusMap);
+  const learnCountEl = document.getElementById('homeLearningCount');
+  const knownCountEl = document.getElementById('homeKnownCount');
+  if (learnCountEl) learnCountEl.textContent = String(covAll.learning);
+  if (knownCountEl) knownCountEl.textContent = String(covAll.known);
+
+  const dueWords = all.filter(isDue);
   const dueBtn = document.getElementById('homeReviewDueBtn');
   if (dueBtn) {
+    dueBtn.disabled = false;
     if (dueWords.length > 0) {
-      dueBtn.disabled = false;
-      dueBtn.textContent = `⏰ Review due (${dueWords.length})`;
+      dueBtn.textContent = `⏰ Review ${dueWords.length} due`;
       dueBtn.onclick = () => {
         screenBeforeFlashcards = 'home';
         flashcardMode = 'char';
         startFlashcards(dueWords);
       };
+    } else if (covAll.learningWords.length > 0) {
+      dueBtn.textContent = `🌱 Study ${covAll.learningWords.length} learning`;
+      dueBtn.onclick = () => {
+        screenBeforeFlashcards = 'home';
+        flashcardMode = 'char';
+        startFlashcards(covAll.learningWords.slice(0, 20));
+      };
     } else {
-      dueBtn.disabled = true;
-      dueBtn.textContent = '✓ All caught up';
-      dueBtn.onclick = null;
+      dueBtn.textContent = '🗂️ Quick 10 Flashcards';
+      dueBtn.onclick = () => {
+        screenBeforeFlashcards = 'home';
+        flashcardMode = 'char';
+        startFlashcards(pickHomeLauncherPool(10));
+      };
     }
   }
 }
@@ -682,16 +820,15 @@ function updateHomePoolCount(){
   const taggedPool = filteredPool();
   const poolCountEl = document.getElementById('poolCount');
   const startBtn = document.getElementById('startBtn');
-  if (activeTags.size === 0) {
-    poolCountEl.textContent = 'Pick at least one word list above to start';
-    poolCountEl.classList.remove('warning');
-  } else if (taggedPool.length < 6) {
-    poolCountEl.textContent = 'Select word lists with at least 6 words total to play';
+  if (taggedPool.length < 6) {
+    poolCountEl.textContent = `${taggedPool.length} words (need 6+)`;
     poolCountEl.classList.add('warning');
   } else {
-    poolCountEl.textContent = `${taggedPool.length} words available in selected lists`;
+    poolCountEl.textContent = `${taggedPool.length.toLocaleString()} words ready`;
     poolCountEl.classList.remove('warning');
   }
+  const targetN = roundSize === 'all' ? taggedPool.length : Math.min(roundSize, taggedPool.length);
+  startBtn.textContent = `▶ Start Quiz (${targetN})`;
   startBtn.disabled = taggedPool.length < 6;
   renderHomeActionCard();
   updateResumeButton();
@@ -702,13 +839,28 @@ function updateHomePoolCount(){
 // has since poked at different list/topic filters without starting a new round
 function updateResumeButton(){
   const resumeBtn = document.getElementById('resumeBtn');
-  if (!roundKeys) { resumeBtn.classList.add('hidden'); return; }
+  const strip = document.getElementById('resumeStrip');
+  const stripText = document.getElementById('resumeStripText');
+  if (!roundKeys) {
+    resumeBtn.classList.add('hidden');
+    if (strip) strip.classList.add('hidden');
+    return;
+  }
   const keySet = new Set(roundKeys);
   const pool = combinedPool().filter(w => keySet.has(statKey(w.c, w.m)));
   const done = doneCount(pool);
-  if (pool.length === 0 || done >= pool.length) { resumeBtn.classList.add('hidden'); return; }
+  if (pool.length === 0 || done >= pool.length) {
+    resumeBtn.classList.add('hidden');
+    if (strip) strip.classList.add('hidden');
+    return;
+  }
   resumeBtn.textContent = `▶ Resume round (${done}/${pool.length})`;
   resumeBtn.classList.remove('hidden');
+  if (strip && stripText) {
+    const scope = activeTags.size ? [...activeTags].join(' + ') : 'Quiz';
+    stripText.textContent = `Unfinished · ${scope} · ${done}/${pool.length} done · Score ${score}`;
+    strip.classList.toggle('hidden', !HUB_SCREENS.has(screen));
+  }
 }
 
 // Shared topic filter widget: a dropdown that adds chips into a search-box-styled row.
@@ -781,20 +933,22 @@ function chaptersForList(tag){
 function chapterTaggedListTags(){
   return Object.keys(BUILTIN_LISTS).filter(t => chaptersForList(t).length > 0);
 }
-// ticking chapter 8 with the cumulative toggle on reviews 1-8, not just 8 — same idea as hard
-// mode's cumulative HSK-level lookup (see senseLookupPool()/HSK_LEVEL_ORDER). No chapters
-// explicitly ticked means "all chapters of this list" by default, not "none".
+const CHAPTER_DECK_ORDER = ['ES1', 'ES2', 'HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6'];
 function effectiveLearningChapters(){
-  if (learningChapters.size === 0) return new Set(chaptersForList(learningList));
+  const units = getDeckUnits(combinedPool(), learningList || 'ES1');
+  if (units.length === 0) return new Set();
+  if (learningChapters.size === 0) return new Set([units[0].chapter]);
   if (!learningCumulative) return new Set(learningChapters);
   const maxChapter = Math.max(...learningChapters);
-  return new Set(chaptersForList(learningList).filter(c => c <= maxChapter));
+  return new Set(units.filter((u) => u.chapter <= maxChapter).map((u) => u.chapter));
 }
 function learningPool(){
   if (!learningList) return [];
+  const units = getDeckUnits(combinedPool(), learningList);
   const chapters = effectiveLearningChapters();
-  if (chapters.size === 0) return [];
-  return combinedPool().filter(w => w.tags.includes(learningList) && chapters.has(w.chapters[learningList]));
+  const out = [];
+  units.forEach((u) => { if (chapters.has(u.chapter)) out.push(...u.words); });
+  return out;
 }
 
 /* ---------- chapter progress: "studied through chapter N" per list, set explicitly in
@@ -852,27 +1006,21 @@ function renderChapterProgressScreen(){
 }
 
 function renderLearningHome(){
+  if (!learningList) learningList = 'ES1';
+  const allPool = combinedPool();
   const listRow = document.getElementById('learningListRow');
   listRow.innerHTML = '';
-  const counts = countWordsByTag();
-  chapterTaggedListTags().forEach(t => {
+  CHAPTER_DECK_ORDER.forEach((t) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    const cls = tagClass(t);
-    if (cls === 'custom-tag') btn.style.setProperty('--tag-hue', tagHue(t));
-    const count = counts.get(t) || 0;
-    const icon = deckIconHTML(t, '📘');
     const selected = learningList === t;
-    btn.className = `deck-card ${cls}${selected ? ' active' : ''}`;
+    btn.className = `chapter-deck-pill${selected ? ' active' : ''}`;
     btn.setAttribute('aria-pressed', String(selected));
-    btn.innerHTML = `<span class="deck-card-check" aria-hidden="true">✓</span>`
-      + `<span class="deck-card-icon" aria-hidden="true">${icon}</span>`
-      + `<span class="deck-card-title">${escapeHTML(t)}</span>`
-      + `<span class="deck-card-count">${count} word${count === 1 ? '' : 's'}</span>`;
+    btn.innerHTML = `${deckIconHTML(t, '')}<span>${escapeHTML(t)}</span>`;
     btn.onclick = () => {
       if (learningList !== t) {
         learningList = t;
-        learningChapters = new Set();
+        learningChapters = new Set([1]);
         learningCumulative = false;
       }
       renderLearningHome();
@@ -880,43 +1028,84 @@ function renderLearningHome(){
     listRow.appendChild(btn);
   });
 
-  const chapterSection = document.getElementById('learningChapterSection');
-  chapterSection.classList.toggle('hidden', !learningList);
-  if (learningList) {
-    renderTopicChipFilter('learningChapterChips', 'learningChapterSelect', learningChapters, () => {
-      renderLearningHome();
-    }, chaptersForList(learningList), '+ Add a chapter…');
-    const cumToggle = document.getElementById('learningCumulativeToggle');
-    cumToggle.classList.toggle('on', learningCumulative);
-    cumToggle.setAttribute('aria-checked', String(learningCumulative));
+  const cumToggle = document.getElementById('learningCumulativeToggle');
+  cumToggle.classList.toggle('on', learningCumulative);
+  cumToggle.setAttribute('aria-checked', String(learningCumulative));
+
+  const units = getDeckUnits(allPool, learningList);
+  if (units.length > 0 && [...learningChapters].every((c) => !units.some((u) => u.chapter === c))) {
+    learningChapters = new Set([units[0].chapter]);
   }
+  const effective = effectiveLearningChapters();
+  const grid = document.getElementById('learningChapterGrid');
+  grid.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  units.forEach((u) => {
+    const directlySelected = learningChapters.has(u.chapter);
+    const included = effective.has(u.chapter);
+    const knownCount = u.words.filter((w) => deriveWordStatus(w, statusMap) === 'known').length;
+    const pct = u.words.length ? Math.round((knownCount / u.words.length) * 100) : 0;
+    const preview = u.words.slice(0, 5).map((w) => w.c).join('  ');
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `chapter-card${included ? ' is-included' : ''}`;
+    card.setAttribute('aria-pressed', String(included));
+    card.innerHTML = `
+      <div class="chapter-card-head">
+        <div>
+          <div class="chapter-card-title">${escapeHTML(u.label)}</div>
+          <div class="chapter-card-meta">${u.words.length} words · ${knownCount} known</div>
+        </div>
+        <span class="chapter-card-check" aria-hidden="true">${included ? '✓' : ''}</span>
+      </div>
+      <div class="chapter-card-preview">${escapeHTML(preview)}</div>
+      <div>
+        <div class="chapter-card-bar"><div class="chapter-card-bar-fill" style="width:${pct}%"></div></div>
+        <div class="chapter-card-foot">
+          <span>${directlySelected ? 'Selected' : included ? 'Included cumulatively' : 'Tap to select'}</span>
+          <span>${pct}%</span>
+        </div>
+      </div>
+    `;
+    card.onclick = () => {
+      if (learningChapters.has(u.chapter)) {
+        if (learningChapters.size > 1) learningChapters.delete(u.chapter);
+      } else {
+        learningChapters.add(u.chapter);
+      }
+      renderLearningHome();
+    };
+    frag.appendChild(card);
+  });
+  grid.appendChild(frag);
 
   const pool = learningPool();
-  // due words are scoped to what's actually marked studied (Settings > Chapter progress), not
-  // to whatever chapters happen to be browsed/selected above — see studiedPoolForList()
   const duePool = studiedPoolForList(learningList).filter(isDue);
-  const allChaptersLabel = learningList && learningChapters.size === 0 ? ' (all chapters)' : '';
-  document.getElementById('learningPoolCount').textContent = !learningList
-    ? 'Pick a textbook or word list to start'
-    : pool.length
-      ? `${pool.length} word${pool.length === 1 ? '' : 's'} in this selection${allChaptersLabel} · ${duePool.length} due for review today`
-      : 'Pick at least one chapter to continue';
+  const effArr = [...effective].sort((a, b) => a - b);
+  const unitName = units[0] && units[0].hasTextbookChapters ? 'Ch.' : 'Unit';
+  const selLabel = effArr.length <= 1
+    ? `${learningList} · ${unitName} ${effArr[0] || 1}`
+    : `${learningList} · ${unitName} ${effArr[0]}–${effArr[effArr.length - 1]}`;
+  document.getElementById('learningSelectionLabel').textContent = selLabel;
+  document.getElementById('learningPoolCount').textContent = `${pool.length} word${pool.length === 1 ? '' : 's'} selected`;
+  document.getElementById('learningReadBtn').disabled = pool.length === 0;
   document.getElementById('learningStartBtn').disabled = pool.length === 0;
   document.getElementById('learningQuizBtn').disabled = pool.length === 0;
-  const reviewDueBtn = document.getElementById('learningReviewDueBtn');
-  reviewDueBtn.disabled = duePool.length === 0;
-  reviewDueBtn.textContent = duePool.length > 0 ? `⏰ Review due words (${duePool.length})` : '⏰ Review due words';
   document.getElementById('learningWritingBtn').disabled = pool.length === 0;
+  const reviewDueBtn = document.getElementById('learningReviewDueBtn');
+  reviewDueBtn.classList.toggle('hidden', duePool.length === 0);
+  reviewDueBtn.disabled = duePool.length === 0;
+  reviewDueBtn.textContent = `⏰ Due (${duePool.length})`;
 }
-document.getElementById('learningChapterSelect').onchange = (e) => {
-  const v = e.target.value;
-  if (!v) return;
-  learningChapters.add(Number(v));
-  renderLearningHome();
-};
 document.getElementById('learningCumulativeToggle').onclick = () => {
   learningCumulative = !learningCumulative;
   renderLearningHome();
+};
+document.getElementById('learningReadBtn').onclick = () => {
+  const effArr = [...effectiveLearningChapters()].sort((a, b) => a - b);
+  readerCtrl.setTarget(learningList || 'ES1', effArr[effArr.length - 1] || 1, learningCumulative);
+  showScreen('reader');
 };
 // Read mode is the only one with a review schedule (see isDue/rateFlashcard — Write mode's
 // ratings don't touch srsMap at all), so Start flashcards and Review due words both pin to it
@@ -1053,6 +1242,34 @@ function renderFlashcard(){
 
     document.getElementById('flashcardRevealInfo').classList.toggle('hidden', !flashcardRevealed);
     document.getElementById('flashcardFlipCta').classList.toggle('hidden', flashcardRevealed);
+    if (flashcardRevealed) {
+      renderKnownPartsStrip('flashcardKnownParts', w.c);
+      const fcKey = statKey(w.c, w.m);
+      const curNote = notesMap[fcKey] || '';
+      const noteBtn = document.getElementById('flashcardNoteBtn');
+      const noteEd = document.getElementById('flashcardNoteEditor');
+      const noteIn = document.getElementById('flashcardNoteInput');
+      const noteSave = document.getElementById('flashcardNoteSaveBtn');
+      noteEd.classList.add('hidden');
+      noteBtn.textContent = curNote ? `📝 ${curNote}` : '📝 + Add memory note';
+      noteBtn.classList.toggle('has-note', !!curNote);
+      noteBtn.onclick = (e) => {
+        e.stopPropagation();
+        noteIn.value = notesMap[fcKey] || '';
+        noteEd.classList.toggle('hidden');
+        if (!noteEd.classList.contains('hidden')) noteIn.focus();
+      };
+      noteEd.onclick = (e) => e.stopPropagation();
+      const saveFcNote = () => {
+        setWordNote(fcKey, noteIn.value);
+        noteEd.classList.add('hidden');
+        const nextNote = notesMap[fcKey] || '';
+        noteBtn.textContent = nextNote ? `📝 ${nextNote}` : '📝 + Add memory note';
+        noteBtn.classList.toggle('has-note', !!nextNote);
+      };
+      noteSave.onclick = (e) => { e.stopPropagation(); saveFcNote(); };
+      noteIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); saveFcNote(); } };
+    }
     rateSection.classList.toggle('hidden', !flashcardRevealed);
     writingRateRow.classList.add('hidden');
     revealBtn.classList.add('hidden');
@@ -1129,6 +1346,10 @@ function renderFlashcard(){
     document.getElementById('writeFallbackChar').textContent = w.c;
     document.getElementById('writeFallbackPinyin').textContent = spacedPinyin(w.p);
     document.getElementById('writeFallbackMeaning').textContent = w.m;
+    const writeNoteEl = document.getElementById('writeNoteDisplay');
+    const writeNote = notesMap[statKey(w.c, w.m)] || '';
+    writeNoteEl.classList.toggle('hidden', !writeNote);
+    if (writeNote) writeNoteEl.textContent = `📝 ${writeNote}`;
 
     const key = statKey(w.c, w.m);
     if (strokeAnim._demoFor !== key) {
@@ -1235,25 +1456,30 @@ function renderListFilterOptions(){
 }
 
 function renderList(){
+  const allCombined = combinedPool();
   document.getElementById('overlapCount').textContent = `(${countOverlaps()})`;
   document.getElementById('chapterTaggedCount').textContent = `(${countChapterTagged()})`;
+  document.getElementById('notesCount').textContent = `(${Object.keys(notesMap).length})`;
+  document.getElementById('learningFilterCount').textContent = `(${allCombined.filter((w) => deriveWordStatus(w, statusMap) === 'learning').length})`;
   const query = listSearch.trim();
   const hasQuery = query.length > 0;
   const hasFilter = listFilterTags.size > 0 || listFilterTopics.size > 0;
-  const expanded = hasQuery || hasFilter || overlapOnly || chapterTaggedOnly;
+  const expanded = hasQuery || hasFilter || overlapOnly || chapterTaggedOnly || notesOnly || learningOnly;
   const q = detone(query); // lowercases + strips tone marks; a no-op for Chinese characters
-  // with no search text, tag filter, or overlap toggle, show only your own custom words;
-  // any of those look across the built-in lists too
   const source = expanded
-    ? combinedPool()
-    : words.map(w => { const s = getStats(w.c, w.m); return { c: w.c, p: w.p, m: w.m, tags: w.tags, topic: w.topic, pos: w.pos, pDetoned: detone(w.p), mLower: w.m.toLowerCase(), correct: s.correct, wrong: s.wrong }; });
+    ? allCombined
+    : words.map(w => { const s = getStats(w.c, w.m); return { c: w.c, p: w.p, m: w.m, tags: w.tags, topic: w.topic, pos: w.pos, pDetoned: detone(w.p), mLower: w.m.toLowerCase(), correct: s.correct, wrong: s.wrong, dontknow: s.dontknow, writeCorrect: s.writeCorrect, writeWrong: s.writeWrong, srs: getSrs(w.c, w.m) }; });
   const filtered = source.filter(w => {
+    const k = statKey(w.c, w.m);
     if (overlapOnly && !isOverlap(w)) return false;
     if (chapterTaggedOnly && Object.keys(w.chapters || {}).length === 0) return false;
+    if (notesOnly && !notesMap[k]) return false;
+    if (learningOnly && deriveWordStatus(w, statusMap) !== 'learning') return false;
     if (listFilterTags.size && !w.tags.some(t => listFilterTags.has(t))) return false;
     if (listFilterTopics.size && !(w.topic && listFilterTopics.has(w.topic))) return false;
     if (!hasQuery) return true;
-    return w.c.includes(query) || (w.pDetoned || detone(w.p)).includes(q) || (w.mLower || w.m.toLowerCase()).includes(q);
+    const noteText = (notesMap[k] || '').toLowerCase();
+    return w.c.includes(query) || (w.pDetoned || detone(w.p)).includes(q) || (w.mLower || w.m.toLowerCase()).includes(q) || noteText.includes(query.toLowerCase());
   });
   document.getElementById('countLabel').textContent = expanded
     ? `${filtered.length} match${filtered.length === 1 ? '' : 'es'} across all lists`
@@ -1310,13 +1536,19 @@ function renderWordListRows(box, filtered, emptyState, limit, onShowMore){
     const pTag = primaryTag(w.tags);
     const pCls = pTag ? tagClass(pTag) : 'other';
     const tileStyle = pCls === 'custom-tag' ? ` style="--tag-hue:${tagHue(pTag)}"` : '';
+    const wKey = statKey(w.c, w.m);
+    const wStatus = deriveWordStatus(w, statusMap);
+    const statusChip = wStatus === 'known' ? '<span class="status-chip-mini is-known">Known</span>'
+      : wStatus === 'learning' ? '<span class="status-chip-mini is-learning">Learning</span>' : '';
+    const noteLine = notesMap[wKey] ? `<div class="wc-note-preview">📝 ${escapeHTML(notesMap[wKey])}</div>` : '';
     const row = document.createElement('div');
     row.className = 'word-card-row';
     row.innerHTML = `
       <div class="word-tile ${pCls}"${tileStyle}>${escapeHTML(w.c)}</div>
       <div class="word-card-body">
         <div class="word-card-line">${escapeHTML(spacedPinyin(w.p))} · <span class="wc-meaning">${escapeHTML(w.m)}</span></div>
-        <div class="word-card-tags">${badges}<span class="wc-acc">${acc !== null ? acc + '%' : 'new'}</span></div>
+        <div class="word-card-tags">${badges}${statusChip}<span class="wc-acc">${acc !== null ? acc + '%' : 'new'}</span></div>
+        ${noteLine}
       </div>
       <div class="word-card-actions">
         <button type="button" class="row-mini-btn row-stroke-btn" aria-label="View stroke order and details">🖌️</button>
@@ -1451,13 +1683,15 @@ function progressPool(){
   return combinedPool().filter(w => progressTags.size === 0 || w.tags.some(t => progressTags.has(t)));
 }
 
-// My Progress is a hub: fox banner + pastel icon cards + 7-day weekly activity bar chart
+// My Progress: Character Grid & Reading Coverage + Stats, 52-week Check-in Heatmap & 6 Unified Tabs
 function renderProgress(){
   const pool = progressPool();
-  const mastered = pool.filter(w => w.correct > 0).length;
+  const knownCount = pool.filter(w => deriveWordStatus(w, statusMap) === 'known').length;
+  const learningCount = pool.filter(w => deriveWordStatus(w, statusMap) === 'learning').length;
+  document.getElementById('progressLearningCount').textContent = learningCount;
   document.getElementById('progressWrongCount').textContent = pool.filter(w => w.wrong > 0).length;
   document.getElementById('progressDontKnowCount').textContent = pool.filter(w => w.dontknow > 0).length;
-  document.getElementById('progressMasteredCount').textContent = mastered;
+  document.getElementById('progressMasteredCount').textContent = knownCount;
   document.getElementById('progressFlashcardCount').textContent = flashcardStudiedPool().length;
   document.getElementById('progressWritingCount').textContent = writingPracticePool().length;
   document.getElementById('resetProgressBtn').textContent = progressTags.size === 0
@@ -1465,12 +1699,22 @@ function renderProgress(){
     : `Reset (${[...progressTags].join(', ')})`;
 
   const todayCount = Number(activityMap[todayDateKey()]) || 0;
-  document.getElementById('progressBannerStat').textContent = `🏆 ${mastered} Mastered`;
+  document.getElementById('progressBannerStat').textContent = `🏆 ${knownCount} Known · 🌱 ${learningCount} Learning`;
   document.getElementById('progressBannerTitle').textContent = todayCount > 0 ? 'Keep going! ✨' : 'Ready to study?';
 
-  renderCheckinHeatmap();
-  renderWeeklyActivityChart();
-  renderProgressTab();
+  document.querySelectorAll('#progressViewSwitch [data-pview]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.pview === activeProgressView);
+  });
+  document.getElementById('progressGridView').classList.toggle('hidden', activeProgressView !== 'grid');
+  document.getElementById('progressOverviewView').classList.toggle('hidden', activeProgressView !== 'overview');
+
+  if (activeProgressView === 'grid') {
+    charGridCtrl.render();
+  } else {
+    renderCheckinHeatmap();
+    renderWeeklyActivityChart();
+    renderProgressTab();
+  }
 }
 function renderCheckinHeatmap(){
   const grid = document.getElementById('checkinHeatmapGrid');
@@ -1701,6 +1945,22 @@ function renderComponentFamily(){
   document.getElementById('componentPinyin').textContent = reading ? spacedPinyin(reading) : '';
   document.getElementById('componentGloss').textContent = gloss || '—';
   document.getElementById('componentSpeakBtn').onclick = () => speak(piece);
+  const compKnownBtn = document.getElementById('componentKnownBtn');
+  if (compKnownBtn) {
+    const knownSet = getKnownComponentSet();
+    const isManual = manualKnownComponents.includes(piece);
+    const isKnown = knownSet.has(piece);
+    compKnownBtn.classList.toggle('is-known', isKnown);
+    compKnownBtn.textContent = isManual
+      ? `✓ “${piece}” marked known`
+      : isKnown
+      ? `✓ “${piece}” known via words`
+      : `Mark “${piece}” known`;
+    compKnownBtn.onclick = () => {
+      toggleKnownComponent(piece);
+      renderComponentFamily();
+    };
+  }
 
   const usage = document.getElementById('familyUsage');
   usage.innerHTML = '';
@@ -1782,7 +2042,13 @@ function resetProgressField(field, label, onDone){
 
 // Unified 5-tab explorer inside My Progress: Mastered / Flashcards / Writing / Wrong / Don't know
 function renderProgressTab(){
-  document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
+  document.querySelectorAll('#progressViewSwitch [data-pview]').forEach((btn) => {
+  btn.onclick = () => {
+    activeProgressView = btn.dataset.pview;
+    renderProgress();
+  };
+});
+document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
     const active = btn.dataset.ptab === activeProgressTab;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
@@ -1817,11 +2083,26 @@ function renderProgressTab(){
   let onPractice = null;
   let onReset = null;
 
-  if (activeProgressTab === 'mastered') {
-    items = sortProgressWords(progressPool().filter(w => w.correct > 0), 'correct');
-    emptyMsg = 'No mastered words yet — answer quiz questions to build this list.';
+  if (activeProgressTab === 'learning') {
+    items = sortProgressWords(progressPool().filter(w => deriveWordStatus(w, statusMap) === 'learning'), 'wrong');
+    emptyMsg = 'No words in Learning yet — mark words in Character Grid or start a chapter!';
+    buildRow = w => buildWordRow(w, null, renderProgress, 'myProgress');
+    practiceLabel = `🗂️ Study learning (${items.length})`;
+    onPractice = () => { screenBeforeFlashcards = 'myProgress'; flashcardMode = 'char'; startFlashcards(items.slice(0, 30)); };
+    onReset = () => {
+      if (!confirm('Clear explicit "Learning" marks in the filtered lists?')) return;
+      items.forEach((w) => {
+        const k = statKey(w.c, w.m);
+        if (statusMap[k] === 'learning') delete statusMap[k];
+      });
+      saveStatusMap();
+      renderProgress();
+    };
+  } else if (activeProgressTab === 'mastered') {
+    items = sortProgressWords(progressPool().filter(w => deriveWordStatus(w, statusMap) === 'known'), 'correct');
+    emptyMsg = 'No known words yet — answer quiz questions or mark Known in Character Grid.';
     buildRow = w => buildWordRow(w, 'correct', renderProgress, 'myProgress');
-    practiceLabel = `▶ Practice mastered (${items.length})`;
+    practiceLabel = `▶ Practice known (${items.length})`;
     onPractice = () => startPracticeRound(items);
     onReset = () => resetProgressField('correct', 'mastered', renderProgress);
   } else if (activeProgressTab === 'flashcard') {
@@ -1908,6 +2189,18 @@ document.getElementById('overlapOnly').onchange = (e) => {
 
 document.getElementById('chapterTaggedOnly').onchange = (e) => {
   chapterTaggedOnly = e.target.checked;
+  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
+  renderList();
+};
+
+document.getElementById('notesOnly').onchange = (e) => {
+  notesOnly = e.target.checked;
+  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
+  renderList();
+};
+
+document.getElementById('learningOnly').onchange = (e) => {
+  learningOnly = e.target.checked;
   wordListRenderLimit = WORD_LIST_PAGE_SIZE;
   renderList();
 };
@@ -2169,17 +2462,34 @@ function newQuestion(){
 
   const hintBtn = document.getElementById('hintBtn');
   const hintText = document.getElementById('hintText');
+  const quizKnownParts = document.getElementById('quizKnownParts');
+  const quizNoteDisplay = document.getElementById('quizNoteDisplay');
+  const quizNoteEditor = document.getElementById('quizNoteEditor');
   hintText.textContent = '';
   hintText.classList.add('hidden');
-  const hasHint = requiredWords.some(w => w.topic || w.pos);
+  quizKnownParts.innerHTML = '';
+  quizKnownParts.classList.add('hidden');
+  quizNoteDisplay.textContent = '';
+  quizNoteDisplay.classList.add('hidden');
+  quizNoteEditor.classList.add('hidden');
+  const wordNoteKey = statKey(word.c, word.m);
+  const hasHint = requiredWords.some(w => w.topic || w.pos) || !!notesMap[wordNoteKey] || knownPartsForWord(word.c, getKnownComponentSet()).length > 0;
   hintBtn.classList.toggle('hidden', !hasHint);
   hintBtn.onclick = (e) => {
     e.stopPropagation();
-    hintText.textContent = requiredWords.map(w => {
+    const hintParts = requiredWords.map(w => {
       const parts = [w.topic, w.pos].filter(Boolean).join(' · ');
       return isMultiSense ? `${spacedPinyin(w.p)}: ${parts}` : parts;
-    }).join(' | ');
-    hintText.classList.remove('hidden');
+    }).filter(Boolean).join(' | ');
+    if (hintParts) {
+      hintText.textContent = hintParts;
+      hintText.classList.remove('hidden');
+    }
+    renderKnownPartsStrip('quizKnownParts', word.c);
+    if (notesMap[wordNoteKey]) {
+      quizNoteDisplay.textContent = `📝 ${notesMap[wordNoteKey]}`;
+      quizNoteDisplay.classList.remove('hidden');
+    }
     hintBtn.classList.add('hidden');
   };
 
@@ -2281,6 +2591,34 @@ function newQuestion(){
     questionBox.onclick = advance;
     const revealActions = document.getElementById('quizRevealActions');
     const detailBtn = document.getElementById('quizWordDetailBtn');
+    const noteBtn = document.getElementById('quizNoteBtn');
+    const noteIn = document.getElementById('quizNoteInput');
+    const noteSaveBtn = document.getElementById('quizNoteSaveBtn');
+    renderKnownPartsStrip('quizKnownParts', word.c);
+    const refreshQuizNote = () => {
+      const n = notesMap[wordNoteKey] || '';
+      quizNoteDisplay.classList.toggle('hidden', !n);
+      if (n) quizNoteDisplay.textContent = `📝 ${n}`;
+      noteBtn.textContent = n ? '📝 Edit note' : '📝 + Note';
+    };
+    refreshQuizNote();
+    noteBtn.onclick = (e) => {
+      e.stopPropagation();
+      clearTimeout(quizAutoAdvanceTimer);
+      quizAutoAdvanceTimer = null;
+      noteIn.value = notesMap[wordNoteKey] || '';
+      quizNoteEditor.classList.toggle('hidden');
+      if (!quizNoteEditor.classList.contains('hidden')) noteIn.focus();
+    };
+    quizNoteEditor.onclick = (e) => e.stopPropagation();
+    const saveQuizNote = () => {
+      setWordNote(wordNoteKey, noteIn.value);
+      quizNoteEditor.classList.add('hidden');
+      refreshQuizNote();
+    };
+    noteSaveBtn.onclick = (e) => { e.stopPropagation(); saveQuizNote(); };
+    noteIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); saveQuizNote(); } };
+
     detailBtn.onclick = (e) => {
       e.stopPropagation();
       clearTimeout(quizAutoAdvanceTimer);
@@ -2401,6 +2739,35 @@ document.getElementById('startBtn').onclick = () => {
   showScreen('quiz');
 };
 document.getElementById('resumeBtn').onclick = () => showScreen('quiz');
+document.getElementById('resumeStripBtn').onclick = () => showScreen('quiz');
+document.getElementById('resumeStripDiscardBtn').onclick = () => {
+  clearRoundState();
+  saveSession();
+  updateResumeButton();
+};
+function pickHomeLauncherPool(maxCount = 10){
+  let pool = filteredPool();
+  if (pool.length === 0) {
+    activeTags = new Set(['HSK1']);
+    activeTopics = new Set();
+    renderTagOptions();
+    renderTopicFilter();
+    renderRoundSizeOptions();
+    updateHomePoolCount();
+    pool = filteredPool();
+  }
+  return pickRandom(pool, Math.min(maxCount, pool.length), null);
+}
+document.getElementById('homeQuickFlashcardsBtn').onclick = () => {
+  screenBeforeFlashcards = 'home';
+  flashcardMode = 'char';
+  startFlashcards(pickHomeLauncherPool(10));
+};
+document.getElementById('homeQuickWriteBtn').onclick = () => {
+  screenBeforeFlashcards = 'home';
+  flashcardMode = 'writing';
+  startFlashcards(pickHomeLauncherPool(10));
+};
 
 document.querySelectorAll('[data-quick-quiz]').forEach((btn) => {
   btn.onclick = () => {
@@ -2423,8 +2790,15 @@ document.querySelectorAll('[data-quick-quiz]').forEach((btn) => {
 });
 
 /* ---------- navigation ---------- */
-const SCREENS = ['home', 'learningHome', 'flashcards', 'quiz', 'results', 'settings', 'chapterProgress', 'wordDecks', 'myProgress', 'addWord', 'wordDetail', 'componentFamily'];
-const HUB_SCREENS = new Set(['home', 'learningHome', 'wordDecks', 'myProgress']);
+const SCREENS = ['home', 'learningHome', 'reader', 'flashcards', 'quiz', 'results', 'chapterProgress', 'wordDecks', 'myProgress', 'addWord', 'wordDetail', 'componentFamily'];
+const HUB_SCREENS = new Set(['home', 'learningHome', 'reader', 'wordDecks', 'myProgress']);
+function openSettingsModal(){
+  screenBeforeSettings = screen;
+  document.getElementById('settingsScreen').classList.remove('hidden');
+}
+function closeSettingsModal(){
+  document.getElementById('settingsScreen').classList.add('hidden');
+}
 function showScreen(name, options = {}){
   if (name !== 'quiz') {
     clearTimeout(quizAutoAdvanceTimer);
@@ -2433,6 +2807,10 @@ function showScreen(name, options = {}){
   if (name !== 'flashcards') {
     teardownInlineWrite();
   }
+  if (name !== 'reader' && readerCtrl) {
+    readerCtrl.closePopover();
+    readerCtrl.stopAudio();
+  }
   SCREENS.forEach(s => document.getElementById(s + 'Screen').classList.toggle('hidden', s !== name));
   screen = name;
   const isHub = HUB_SCREENS.has(name);
@@ -2440,6 +2818,7 @@ function showScreen(name, options = {}){
   if (appShell) appShell.classList.toggle('nav-hidden', !isHub);
   const bottomNav = document.getElementById('bottomNav');
   if (bottomNav) bottomNav.classList.toggle('hidden', !isHub);
+  updateResumeButton();
   document.querySelectorAll('#bottomNav .bottom-nav-btn[data-nav], #sidebarNav .sidebar-nav-btn[data-nav]').forEach((btn) => {
     const active = btn.dataset.nav === name;
     btn.classList.toggle('active', active);
@@ -2452,6 +2831,7 @@ function showScreen(name, options = {}){
   }
   if (name === 'home') { renderTopicFilter(); updateHomePoolCount(); }
   if (name === 'learningHome') renderLearningHome();
+  if (name === 'reader') readerCtrl.render();
   if (name === 'flashcards') renderFlashcard();
   if (name === 'quiz' && !options.preserveQuestion) newQuestion();
   if (name === 'results') renderResults();
@@ -2529,6 +2909,46 @@ function renderWordDetail(){
     w.c
   );
 
+  // 3-state Study Status switcher
+  const detailKey = statKey(w.c, w.m);
+  const syncDetailStatus = () => {
+    const cur = deriveWordStatus(w, statusMap);
+    document.querySelectorAll('#detailStatusRow [data-dstatus]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.dstatus === cur);
+      btn.onclick = () => {
+        setWordStatus(detailKey, btn.dataset.dstatus);
+        syncDetailStatus();
+        renderCharBreakdown(
+          document.getElementById('detailBreakdownSection'),
+          document.getElementById('detailBreakdown'),
+          w.c
+        );
+      };
+    });
+  };
+  syncDetailStatus();
+
+  // Personal Memory Note (Mnemonic) editor
+  const noteInput = document.getElementById('detailNoteInput');
+  const noteSave = document.getElementById('detailNoteSaveBtn');
+  const noteClear = document.getElementById('detailNoteClearBtn');
+  const noteStatus = document.getElementById('detailNoteStatus');
+  const syncDetailNote = (justSaved = false) => {
+    const saved = notesMap[detailKey] || '';
+    noteInput.value = saved;
+    noteClear.classList.toggle('hidden', !saved);
+    noteStatus.textContent = justSaved ? 'Saved ✓' : (saved ? 'Shown in Quiz, Flashcards & Reader' : 'Thai or English');
+  };
+  syncDetailNote(false);
+  noteSave.onclick = () => {
+    setWordNote(detailKey, noteInput.value);
+    syncDetailNote(true);
+  };
+  noteClear.onclick = () => {
+    setWordNote(detailKey, '');
+    syncDetailNote(false);
+  };
+
   renderComponentUsage(
     document.getElementById('detailUsageSection'),
     document.getElementById('detailUsage'),
@@ -2568,17 +2988,16 @@ function renderWordDetail(){
 document.querySelectorAll('#bottomNav .bottom-nav-btn[data-nav], #sidebarNav .sidebar-nav-btn[data-nav]').forEach((btn) => {
   btn.onclick = () => showScreen(btn.dataset.nav);
 });
-document.getElementById('sidebarSettingsBtn').onclick = () => { screenBeforeSettings = screen; showScreen('settings'); };
-document.getElementById('homeSettingsBtn').onclick = () => { screenBeforeSettings = 'home'; showScreen('settings'); };
-document.getElementById('learningSettingsBtn').onclick = () => { screenBeforeSettings = 'learningHome'; showScreen('settings'); };
-document.getElementById('decksSettingsBtn').onclick = () => { screenBeforeSettings = 'wordDecks'; showScreen('settings'); };
-document.getElementById('progressSettingsBtn').onclick = () => { screenBeforeSettings = 'myProgress'; showScreen('settings'); };
-document.getElementById('quizSettingsBtn').onclick = () => { screenBeforeSettings = 'quiz'; showScreen('settings'); };
+document.getElementById('sidebarSettingsBtn').onclick = openSettingsModal;
+document.getElementById('homeSettingsBtn').onclick = openSettingsModal;
+document.getElementById('mobileBrandBtn').onclick = () => showScreen('home');
+document.getElementById('quizSettingsBtn').onclick = openSettingsModal;
 document.getElementById('quizExitBtn').onclick = () => showScreen('home');
-document.getElementById('settingsBackBtn').onclick = () => {
-  if (screenBeforeSettings === 'quiz' && currentQuizWord) showScreen('quiz', { preserveQuestion: true });
-  else showScreen(screenBeforeSettings);
+document.getElementById('settingsBackBtn').onclick = closeSettingsModal;
+document.getElementById('settingsScreen').onclick = (e) => {
+  if (e.target === e.currentTarget) closeSettingsModal();
 };
+document.getElementById('settingsModalCard').onclick = (e) => e.stopPropagation();
 // one shared list/grid preference across Word Decks, My Progress, and Component Family —
 // onRender re-renders whichever screen the toggle was clicked from
 function setWordListView(mode, onRender){
@@ -2595,6 +3014,12 @@ function setWordListView(mode, onRender){
   document.getElementById(listId).onclick = () => setWordListView('list', onRender);
   document.getElementById(gridId).onclick = () => setWordListView('grid', onRender);
 });
+document.querySelectorAll('#progressViewSwitch [data-pview]').forEach((btn) => {
+  btn.onclick = () => {
+    activeProgressView = btn.dataset.pview;
+    renderProgress();
+  };
+});
 document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
   btn.onclick = () => {
     activeProgressTab = btn.dataset.ptab;
@@ -2602,8 +3027,14 @@ document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
     renderProgressTab();
   };
 });
-document.getElementById('openChapterProgressBtn').onclick = () => showScreen('chapterProgress');
-document.getElementById('chapterProgressBackBtn').onclick = () => showScreen('settings');
+document.getElementById('openChapterProgressBtn').onclick = () => {
+  closeSettingsModal();
+  showScreen('chapterProgress');
+};
+document.getElementById('chapterProgressBackBtn').onclick = () => {
+  showScreen(screenBeforeSettings || 'home');
+  openSettingsModal();
+};
 document.getElementById('openAddWordBtn').onclick = () => showScreen('addWord');
 document.getElementById('addWordBackBtn').onclick = () => showScreen('wordDecks');
 document.getElementById('flashcardTypeForm').onsubmit = submitTypedCharacters;
@@ -2613,6 +3044,11 @@ document.getElementById('flashcardInputModeBtn').onclick = (e) => {
   setWritingInputMode(prefs.state.writingInputMode === 'type' ? 'draw' : 'type');
 };
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !document.getElementById('settingsScreen').classList.contains('hidden')) {
+    e.preventDefault();
+    closeSettingsModal();
+    return;
+  }
   // Mac/desktop keyboard shortcuts — ignore when typing in a form field or holding modifiers
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
@@ -2732,6 +3168,10 @@ function buildBackupPayload(){
     srsMap,
     chapterProgress,
     activityMap,
+    statusMap,
+    notesMap,
+    knownComponents: manualKnownComponents,
+    savedArticles,
     settings: prefs.toBackupSettings(),
   });
 }
@@ -2743,11 +3183,19 @@ function applyBackupPayload(data){
   srsMap = isPlainObject(data.srsMap) ? data.srsMap : {};
   chapterProgress = isPlainObject(data.chapterProgress) ? data.chapterProgress : {};
   activityMap = isPlainObject(data.activityMap) ? data.activityMap : {};
+  statusMap = isPlainObject(data.statusMap) ? data.statusMap : {};
+  notesMap = isPlainObject(data.notesMap) ? data.notesMap : {};
+  manualKnownComponents = Array.isArray(data.knownComponents) ? data.knownComponents : [];
+  savedArticles = Array.isArray(data.savedArticles) ? data.savedArticles : [];
   saveWords();
   saveStats();
   saveSrs();
   saveChapterProgress();
   saveActivity();
+  saveStatusMap();
+  saveNotesMap();
+  saveKnownComponents();
+  saveSavedArticles();
   prefs.applyBackupSettings(data.settings);
   clearRoundState();
   saveSession();
@@ -2824,6 +3272,40 @@ document.getElementById('checkUpdateBtn').onclick = async () => {
   location.reload();
 };
 
+/* ---------- Character Grid & Interactive Reader controllers ---------- */
+const charGridCtrl = createCharGridController({
+  getCombinedPool: combinedPool,
+  getStatusMap: () => statusMap,
+  deckIconHTML,
+  setWordStatus,
+  batchSetWordStatus,
+  openWordDetail: (w, from) => showWordDetail(w, from),
+  startFlashcards: (pool, from, mode) => { screenBeforeFlashcards = from; flashcardMode = mode; startFlashcards(pool); },
+  startPracticeRound,
+});
+const readerCtrl = createReaderController({
+  getCombinedPool: combinedPool,
+  getStatusMap: () => statusMap,
+  getNotesMap: () => notesMap,
+  getKnownComponents: getKnownComponentSet,
+  getSavedArticles: () => savedArticles,
+  setWordStatus,
+  batchSetWordStatus,
+  toggleSaveArticle,
+  deleteSavedArticle,
+  openWordDetail: (w, from) => showWordDetail(w, from),
+  addCustomWord: ({ c, p, m, tags }) => {
+    const existing = words.find((w) => w.c === c && w.m === m);
+    if (!existing) words.push({ c, p, m, tags: tags && tags.length ? tags : ['untagged'] });
+    saveWords();
+    renderList();
+    renderListFilterOptions();
+    renderTagOptions();
+  },
+  startFlashcards: (pool, from, mode) => { screenBeforeFlashcards = from; flashcardMode = mode; startFlashcards(pool); },
+  startPracticeRound,
+});
+
 /* ---------- init ---------- */
 initSpeech();
 setupPwaController();
@@ -2831,8 +3313,9 @@ prefs.loadAll();
 loadStats();
 loadSrs();
 loadActivity();
+loadExtraLearningData();
 loadChapterProgress();
-activeTags = new Set(); // no word list selected by default — the user picks explicitly
+activeTags = new Set(['HSK1']); // default to HSK1 so Play is 1-tap ready like AI Studio
 loadSession(); // may override score/total/activeTags/roundSize/roundKeys with a resumed session
 migrateRenamedKeys();
 loadWords();

@@ -5,7 +5,10 @@ export function isPlainObject(v){
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
-export function buildBackupPayload({ build, words, statsMap, srsMap, chapterProgress, activityMap, settings }, now = new Date()){
+export function buildBackupPayload({
+  build, words, statsMap, srsMap, chapterProgress, activityMap,
+  statusMap, notesMap, knownComponents, savedArticles, settings,
+}, now = new Date()){
   return {
     app: 'HanZi Quiz',
     schemaVersion: 1,
@@ -16,13 +19,17 @@ export function buildBackupPayload({ build, words, statsMap, srsMap, chapterProg
     srsMap,
     chapterProgress,
     activityMap: isPlainObject(activityMap) ? activityMap : {},
+    statusMap: isPlainObject(statusMap) ? statusMap : {},
+    notesMap: isPlainObject(notesMap) ? notesMap : {},
+    knownComponents: Array.isArray(knownComponents) ? knownComponents : [],
+    savedArticles: Array.isArray(savedArticles) ? savedArticles : [],
     settings,
   };
 }
 
 export function validateBackupPayload(data){
   if (!isPlainObject(data)) return { ok: false, error: 'Backup file must contain a JSON object.' };
-  const hasKnownKey = ['words', 'statsMap', 'srsMap', 'chapterProgress', 'activityMap'].some(k => k in data);
+  const hasKnownKey = ['words', 'statsMap', 'srsMap', 'chapterProgress', 'activityMap', 'statusMap', 'notesMap'].some(k => k in data);
   if (!hasKnownKey) return { ok: false, error: 'This file does not look like a HanZi Quiz backup.' };
   if ('words' in data) {
     if (!Array.isArray(data.words)) return { ok: false, error: 'Invalid "words" field in backup.' };
@@ -36,6 +43,10 @@ export function validateBackupPayload(data){
   if ('srsMap' in data && !isPlainObject(data.srsMap)) return { ok: false, error: 'Invalid "srsMap" field in backup.' };
   if ('chapterProgress' in data && !isPlainObject(data.chapterProgress)) return { ok: false, error: 'Invalid "chapterProgress" field in backup.' };
   if ('activityMap' in data && !isPlainObject(data.activityMap)) return { ok: false, error: 'Invalid "activityMap" field in backup.' };
+  if ('statusMap' in data && !isPlainObject(data.statusMap)) return { ok: false, error: 'Invalid "statusMap" field in backup.' };
+  if ('notesMap' in data && !isPlainObject(data.notesMap)) return { ok: false, error: 'Invalid "notesMap" field in backup.' };
+  if ('knownComponents' in data && !Array.isArray(data.knownComponents)) return { ok: false, error: 'Invalid "knownComponents" field in backup.' };
+  if ('savedArticles' in data && !Array.isArray(data.savedArticles)) return { ok: false, error: 'Invalid "savedArticles" field in backup.' };
   if ('settings' in data && !isPlainObject(data.settings)) return { ok: false, error: 'Invalid "settings" field in backup.' };
   return { ok: true };
 }
