@@ -22,6 +22,7 @@ import { playCorrectSfx } from './js/sfx.js';
 import {
   deriveWordStatus, computeKnownComponentSet, knownPartsForWord,
   getDeckUnits, computeDeckCoverage,
+  getEarlierSeriesDecks, formatEarlierLevelsLabel,
 } from './js/learning.js';
 import { createCharGridController } from './js/char-grid-ui.js';
 import { createReaderController } from './js/reader-ui.js';
@@ -156,6 +157,7 @@ let familyComponent = null; // the component whose family the Component screen i
 let learningList = 'ES1'; // built-in list tag currently picked (ES1 default for Chapter Roadmap)
 let learningChapters = new Set([1]); // chapter/unit numbers explicitly ticked in the roadmap grid
 let learningCumulative = false; // "include all chapters before this one too"
+let learningIncludeEarlierLevels = false; // "include all earlier levels in the same series (e.g. SC1 -> SC2)"
 let chapterProgress = {}; // { [listTag]: chapterNumber } — see CHAPTER_PROGRESS_KEY; independent of learningChapters/learningCumulative, which are just this session's browsing selection
 let srsMap = {}; // key (c::m) -> { intervalIndex, nextReviewAt, lastRatedAt }, set only by flashcard self-ratings
 let activityMap = {}; // { "YYYY-MM-DD": count } — daily study actions for My Progress Weekly Activity chart
@@ -954,10 +956,24 @@ function effectiveLearningChapters(){
 }
 function learningPool(){
   if (!learningList) return [];
-  const units = getDeckUnits(combinedPool(), learningList);
-  const chapters = effectiveLearningChapters();
+  const allPool = combinedPool();
   const out = [];
-  units.forEach((u) => { if (chapters.has(u.chapter)) out.push(...u.words); });
+  const seen = new Set();
+  const pushUnique = (list) => {
+    list.forEach((w) => {
+      const k = statKey(w.c, w.m);
+      if (!seen.has(k)) { seen.add(k); out.push(w); }
+    });
+  };
+  if (learningIncludeEarlierLevels) {
+    const earlierDecks = getEarlierSeriesDecks(learningList, getChapterDeckOrder());
+    earlierDecks.forEach((tag) => {
+      getDeckUnits(allPool, tag).forEach((u) => pushUnique(u.words));
+    });
+  }
+  const units = getDeckUnits(allPool, learningList);
+  const chapters = effectiveLearningChapters();
+  units.forEach((u) => { if (chapters.has(u.chapter)) pushUnique(u.words); });
   return out;
 }
 
@@ -1033,6 +1049,7 @@ function renderLearningHome(){
         learningList = t;
         learningChapters = new Set([1]);
         learningCumulative = false;
+        learningIncludeEarlierLevels = false;
       }
       renderLearningHome();
     };
@@ -1042,6 +1059,20 @@ function renderLearningHome(){
   const cumToggle = document.getElementById('learningCumulativeToggle');
   cumToggle.classList.toggle('on', learningCumulative);
   cumToggle.setAttribute('aria-checked', String(learningCumulative));
+
+  const earlierDecks = getEarlierSeriesDecks(learningList, getChapterDeckOrder());
+  const earlierWrap = document.getElementById('learningEarlierLevelsWrap');
+  const earlierToggle = document.getElementById('learningEarlierLevelsToggle');
+  const earlierLabel = document.getElementById('learningEarlierLevelsLabel');
+  if (earlierDecks.length === 0) {
+    learningIncludeEarlierLevels = false;
+    earlierWrap.classList.add('hidden');
+  } else {
+    earlierWrap.classList.remove('hidden');
+    earlierLabel.textContent = formatEarlierLevelsLabel(earlierDecks);
+    earlierToggle.classList.toggle('on', learningIncludeEarlierLevels);
+    earlierToggle.setAttribute('aria-checked', String(learningIncludeEarlierLevels));
+  }
 
   const units = getDeckUnits(allPool, learningList);
   if (units.length > 0 && [...learningChapters].every((c) => !units.some((u) => u.chapter === c))) {
@@ -1092,12 +1123,15 @@ function renderLearningHome(){
   grid.appendChild(frag);
 
   const pool = learningPool();
-  const duePool = studiedPoolForList(learningList).filter(isDue);
+  const duePool = (learningIncludeEarlierLevels ? pool : studiedPoolForList(learningList)).filter(isDue);
   const effArr = [...effective].sort((a, b) => a - b);
   const unitName = units[0] && units[0].hasTextbookChapters ? 'Ch.' : 'Unit';
+  const earlierPrefix = learningIncludeEarlierLevels && earlierDecks.length
+    ? `${earlierDecks.length === 1 ? earlierDecks[0] : `${earlierDecks[0]}–${earlierDecks[earlierDecks.length - 1]}`} + `
+    : '';
   const selLabel = effArr.length <= 1
-    ? `${learningList} · ${unitName} ${effArr[0] || 1}`
-    : `${learningList} · ${unitName} ${effArr[0]}–${effArr[effArr.length - 1]}`;
+    ? `${earlierPrefix}${learningList} · ${unitName} ${effArr[0] || 1}`
+    : `${earlierPrefix}${learningList} · ${unitName} ${effArr[0]}–${effArr[effArr.length - 1]}`;
   document.getElementById('learningSelectionLabel').textContent = selLabel;
   document.getElementById('learningPoolCount').textContent = `${pool.length} word${pool.length === 1 ? '' : 's'} selected`;
   document.getElementById('learningReadBtn').disabled = pool.length === 0;
@@ -1114,6 +1148,10 @@ document.getElementById('learningCumulativeToggle').onclick = () => {
   learningCumulative = !learningCumulative;
   renderLearningHome();
 };
+document.getElementById('learningEarlierLevelsToggle').onclick = () => {
+  learningIncludeEarlierLevels = !learningIncludeEarlierLevels;
+  renderLearningHome();
+};
 document.getElementById('learningReadBtn').onclick = () => {
   const effArr = [...effectiveLearningChapters()].sort((a, b) => a - b);
   readerCtrl.setTarget(learningList || 'ES1', effArr[effArr.length - 1] || 1, learningCumulative);
@@ -1125,7 +1163,10 @@ document.getElementById('learningReadBtn').onclick = () => {
 document.getElementById('learningStartBtn').onclick = () => flashcardsCtrl.start(undefined, { from: 'learningHome', mode: 'char' });
 document.getElementById('learningListenBtn').onclick = () => startPracticeRound(learningPool(), 'listening');
 document.getElementById('learningQuizBtn').onclick = () => startPracticeRound(learningPool(), 'reading');
-document.getElementById('learningReviewDueBtn').onclick = () => flashcardsCtrl.start(studiedPoolForList(learningList).filter(isDue), { from: 'learningHome', mode: 'char' });
+document.getElementById('learningReviewDueBtn').onclick = () => {
+  const dueList = (learningIncludeEarlierLevels ? learningPool() : studiedPoolForList(learningList)).filter(isDue);
+  flashcardsCtrl.start(dueList, { from: 'learningHome', mode: 'char' });
+};
 document.getElementById('learningWritingBtn').onclick = () => flashcardsCtrl.start(undefined, { from: 'learningHome', mode: 'writing' });
 
 /* ---------- shared word list/grid helpers (Decks, Add Word & Word Detail UI live in js/decks-ui.js) ---------- */

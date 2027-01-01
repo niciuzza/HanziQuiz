@@ -2480,6 +2480,12 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
   border-color:var(--accent-solid);
   color:var(--peach-soft-text);
 }
+.chapters-toggles{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 16px;
+}
 .chapters-cum-wrap{
   display:inline-flex;
   align-items:center;

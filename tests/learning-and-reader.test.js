@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   deriveWordStatus, computeKnownComponentSet, knownPartsForWord,
   getDeckUnits, computeDeckCoverage,
+  getEarlierSeriesDecks, formatEarlierLevelsLabel,
 } from '../js/learning.js';
 import {
   buildVocabIndex, tokenizeChineseParagraph, computeArticleCoverage,
@@ -84,6 +85,17 @@ describe('3-state learning status, known components, and deck units', () => {
     assert.equal(cov.fresh, 2);
     assert.equal(cov.knownPct, 25);
     assert.equal(cov.learningPct, 25);
+  });
+
+  it('resolves earlier numbered levels in the same deck series and formats labels', () => {
+    const decks = ['ES1', 'ES2', 'HSK1', 'HSK2', 'HSK3', 'SC1', 'SC2', 'SC3', 'SC4'];
+    assert.deepEqual(getEarlierSeriesDecks('SC1', decks), []);
+    assert.deepEqual(getEarlierSeriesDecks('SC2', decks), ['SC1']);
+    assert.deepEqual(getEarlierSeriesDecks('SC4', decks), ['SC1', 'SC2', 'SC3']);
+    assert.deepEqual(getEarlierSeriesDecks('ES2', decks), ['ES1']);
+    assert.deepEqual(getEarlierSeriesDecks('HSK3', decks), ['HSK1', 'HSK2']);
+    assert.equal(formatEarlierLevelsLabel(['SC1']), 'Include SC1');
+    assert.equal(formatEarlierLevelsLabel(['SC1', 'SC2', 'SC3']), 'Include SC1–SC3');
   });
 });
 

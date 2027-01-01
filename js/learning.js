@@ -129,3 +129,29 @@ export function computeDeckCoverage(words, statusMap = {}){
   const learningPct = total > 0 ? Math.round((learning / total) * 100) : 0;
   return { total, known, learning, fresh, knownPct, learningPct, learningWords, newWords };
 }
+
+// Finds earlier numbered levels in the same deck series (e.g. SC2 -> ['SC1'], SC4 -> ['SC1','SC2','SC3'],
+// ES2 -> ['ES1'], HSK3 -> ['HSK1','HSK2']). Returns [] for level 1 or unnumbered decks.
+export function getEarlierSeriesDecks(deckTag, availableDecks = []){
+  const m = String(deckTag || '').match(/^([A-Za-z_-]+?)(\d+)$/);
+  if (!m) return [];
+  const prefix = m[1].toUpperCase();
+  const level = Number(m[2]);
+  if (!Number.isFinite(level) || level <= 1) return [];
+  return (Array.isArray(availableDecks) ? availableDecks : [])
+    .map((tag) => {
+      const tm = String(tag || '').match(/^([A-Za-z_-]+?)(\d+)$/);
+      if (!tm || tm[1].toUpperCase() !== prefix) return null;
+      const lv = Number(tm[2]);
+      return Number.isFinite(lv) && lv > 0 && lv < level ? { tag, lv } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.lv - b.lv)
+    .map((x) => x.tag);
+}
+
+export function formatEarlierLevelsLabel(earlierDecks = []){
+  if (!Array.isArray(earlierDecks) || earlierDecks.length === 0) return '';
+  if (earlierDecks.length === 1) return `Include ${earlierDecks[0]}`;
+  return `Include ${earlierDecks[0]}–${earlierDecks[earlierDecks.length - 1]}`;
+}
