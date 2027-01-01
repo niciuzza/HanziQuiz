@@ -4,7 +4,6 @@
 
 import { escapeHTML, statKey } from './quiz-logic.js';
 import {
-  buildCharBreakdownList,
   buildVocabIndex,
   computeArticleCoverage,
   countCjkChars,
@@ -223,33 +222,15 @@ export function createReaderController(deps){
       pop.classList.add('hidden');
       return;
     }
-    const { token, x, y, placeBelow } = popoverState;
-    const { index, statusMap, label } = getContextData();
+    const { token } = popoverState;
+    const { index, statusMap } = getContextData();
     const notesMap = deps.getNotesMap();
-    const knownSet = deps.getKnownComponents();
     const freshVocab = index.byChar.get(token.text) || token.vocabWord;
     const mLang = deps.getMeaningLang ? deps.getMeaningLang() : 'en';
     const popMeaning = freshVocab ? getDisplayMeaning(freshVocab, mLang) : token.meaning;
     const liveStatus = freshVocab ? deriveWordStatus(freshVocab, statusMap) : token.status;
     const noteText = freshVocab ? (notesMap[statKey(freshVocab.c, freshVocab.m)] || '') : '';
-    const breakdowns = buildCharBreakdownList(token.text, index.byChar);
-
-    const metaHTML = freshVocab
-      ? `<p class="rpop-meta">${escapeHTML(freshVocab.tags.join(' · '))}${freshVocab.pos ? ` · ${escapeHTML(freshVocab.pos)}` : ''}${token.isChapterWord ? ` · In ${escapeHTML(label)}` : ''}</p>`
-      : '';
     const noteHTML = noteText ? `<div class="rpop-note">📝 ${escapeHTML(noteText)}</div>` : '';
-    const breakdownHTML = breakdowns.length > 0
-      ? `<div class="rpop-breakdown">${breakdowns.slice(0, 4).map((cb) => {
-          const parts = cb.components.slice(0, 4).map((p) => {
-            const k = knownSet.has(p.symbol);
-            return `<span class="rpop-cb-part${k ? ' is-known' : ''}">${escapeHTML(p.symbol)}${p.gloss ? ` (${escapeHTML(p.gloss)})` : ''}${k ? ' ✓' : ''}</span>`;
-          }).join('');
-          return `<div class="rpop-cb-row"><span class="rpop-cb-char">${escapeHTML(cb.char)}</span><div>`
-            + `<b>${escapeHTML(cb.pinyin)}</b>${cb.gloss ? ` · ${escapeHTML(cb.gloss)}` : ''}`
-            + (parts ? `<div class="rpop-cb-parts">${parts}</div>` : '')
-            + `</div></div>`;
-        }).join('')}</div>`
-      : '';
 
     const footHTML = freshVocab
       ? `<div class="rpop-status-row">`
@@ -259,36 +240,46 @@ export function createReaderController(deps){
           const cls = st === 'known' ? ' is-known' : st === 'learning' ? ' is-learning' : '';
           return `<button type="button" class="rpop-status-btn${active ? ` active${cls}` : ''}" data-rpop-st="${st}">${lbl}</button>`;
         }).join('')
-        + `</div><button type="button" class="rpop-link-btn" id="rpopInspectBtn">Strokes &amp; Note →</button>`
-      : `<span class="rpop-meta" style="margin:0;">Outside current decks</span>`
+        + `</div><button type="button" class="rpop-link-btn" id="rpopInspectBtn">Details ›</button>`
+      : `<span class="rpop-meta" style="margin:0;">Outside decks</span>`
         + `<button type="button" class="rpop-link-btn" id="rpopAddBtn">+ Add to Decks</button>`;
 
     pop.innerHTML = `
       <div class="rpop-head">
-        <div>
+        <div class="rpop-head-copy">
           <div class="rpop-zh-line">
             <span class="rpop-zh">${escapeHTML(token.text)}</span>
             <span class="rpop-py">${escapeHTML(token.pinyin || '—')}</span>
           </div>
           <p class="rpop-meaning">${escapeHTML(popMeaning)}</p>
-          ${metaHTML}
         </div>
         <div class="rpop-head-btns">
-          <button type="button" class="icon-btn" id="rpopSpeakBtn" aria-label="Speak word" style="width:34px;height:34px;">🔊</button>
-          <button type="button" class="icon-btn" id="rpopCloseBtn" aria-label="Close" style="width:34px;height:34px;">✕</button>
+          <button type="button" class="icon-btn" id="rpopSpeakBtn" aria-label="Speak word" style="width:28px;height:28px;font-size:13px;">🔊</button>
+          <button type="button" class="icon-btn" id="rpopCloseBtn" aria-label="Close" style="width:28px;height:28px;font-size:12px;">✕</button>
         </div>
       </div>
       ${noteHTML}
-      ${breakdownHTML}
       <div class="rpop-foot">${footHTML}</div>
     `;
 
-    if (typeof window !== 'undefined' && window.innerWidth >= 640) {
-      pop.style.left = `${x}px`;
-      pop.style.top = `${y}px`;
-      pop.style.transform = placeBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)';
-    }
     pop.classList.remove('hidden');
+    if (typeof window !== 'undefined' && popoverState.rect) {
+      const r = popoverState.rect;
+      const vw = window.innerWidth || 1024;
+      const vh = window.innerHeight || 800;
+      const margin = 12;
+      const safeTop = vw < 960 ? 60 : 12;
+      const pw = pop.offsetWidth || 240;
+      const ph = pop.offsetHeight || 110;
+      const left = Math.max(margin, Math.min(vw - pw - margin, r.left + (r.width / 2) - (pw / 2)));
+      const fitsAbove = (r.top - ph - 8) >= safeTop;
+      const top = fitsAbove
+        ? (r.top - ph - 8)
+        : Math.min(vh - ph - margin, r.bottom + 8);
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(Math.max(safeTop, top))}px`;
+      pop.style.transform = 'none';
+    }
 
     pop.onmouseenter = () => clearTimeout(hideTimer);
     pop.onmouseleave = () => {
@@ -336,11 +327,7 @@ export function createReaderController(deps){
   function openPopoverForEl(token, el, pin){
     clearTimeout(hideTimer);
     const rect = el.getBoundingClientRect();
-    const vw = window.innerWidth || 1024;
-    const clampedX = Math.max(172, Math.min(vw - 172, rect.left + rect.width / 2));
-    const placeBelow = rect.top < 250;
-    const y = placeBelow ? rect.bottom + 8 : rect.top - 8;
-    popoverState = { token, x: clampedX, y, placeBelow, pinned: pin };
+    popoverState = { token, rect, pinned: pin };
     renderPopover();
   }
 
