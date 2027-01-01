@@ -4,14 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HanZiFox — HSK1 / HSK2 / HSK3 / HSK4 / HSK5 / HSK6 / ES1 / ES2</title>
-<link rel="manifest" href="manifest.json?v=178">
+<link rel="manifest" href="manifest.json?v=179">
 <meta name="theme-color" content="#FAF6F0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="HanZiFox">
-<link rel="icon" href="icons/favicon-32.png?v=178" sizes="64x64" type="image/png">
-<link rel="icon" href="icons/icon-192.png?v=178" sizes="192x192" type="image/png">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=178">
+<link rel="icon" href="icons/favicon-32.png?v=179" sizes="64x64" type="image/png">
+<link rel="icon" href="icons/icon-192.png?v=179" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=179">
 <script>
   try {
     var t = localStorage.getItem('hsk-vocab-theme');
@@ -28,7 +28,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@500;700&family=Noto+Serif+SC:wght@500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=178">
+<link rel="stylesheet" href="style.css?v=179">
 </head>
 <body>
   <!-- Shared icon symbols -->
@@ -679,175 +679,6 @@
           </div>
         </section>
 
-        <!-- ============ SETTINGS (AI Studio Modal Dialog) ============ -->
-        <section id="settingsScreen" class="modal-backdrop settings-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
-          <div class="settings-modal-card" id="settingsModalCard">
-            <div class="settings-modal-head">
-              <div>
-                <h2 class="settings-modal-title" id="settingsModalTitle">Settings</h2>
-                <p class="settings-modal-sub">Appearance, quiz rules, and offline backup</p>
-              </div>
-              <button type="button" class="icon-btn settings-close-btn" id="settingsBackBtn" aria-label="Close settings">✕</button>
-            </div>
-
-            <!-- Highlighted PWA Install Card -->
-            <button type="button" class="settings-pwa-card hidden" data-pwa-install id="settingsInstallBtn">
-              <div class="settings-pwa-copy">
-                <span class="settings-pwa-title">Install HanZiFox PWA</span>
-                <span class="settings-pwa-sub">Add to your Home Screen or Mac Dock for full-screen offline study.</span>
-              </div>
-              <span class="settings-pwa-cta">⬇ Install App</span>
-            </button>
-
-            <!-- Group 1: Appearance & Goal -->
-            <div class="settings-group">
-              <div class="settings-inline-row">
-                <div class="settings-row-copy">
-                  <p class="settings-row-title">Appearance</p>
-                  <p class="settings-row-sub">Follow system, or pick Light / Dark</p>
-                </div>
-                <div class="mode-switch settings-compact-switch" id="themeModeRow">
-                  <button type="button" class="mode-switch-btn" data-theme-mode="system">Auto</button>
-                  <button type="button" class="mode-switch-btn" data-theme-mode="light">☀️ Light</button>
-                  <button type="button" class="mode-switch-btn" data-theme-mode="dark">🌙 Dark</button>
-                </div>
-              </div>
-
-              <div class="settings-block">
-                <p class="settings-row-title">Color theme</p>
-                <div class="settings-choice-grid cols-3" id="paletteRow">
-                  <button type="button" class="mode-switch-btn settings-choice-card" data-palette="pastel">Pastel</button>
-                  <button type="button" class="mode-switch-btn settings-choice-card" data-palette="indigo">Indigo</button>
-                  <button type="button" class="mode-switch-btn settings-choice-card" data-palette="sage">Sage</button>
-                </div>
-              </div>
-
-              <div class="settings-block">
-                <p class="settings-row-title">Meaning language</p>
-                <div class="settings-choice-grid cols-3" id="meaningLangRow">
-                  <button type="button" class="mode-switch-btn settings-choice-card" data-meaning-lang="en">EN</button>
-                  <button type="button" class="mode-switch-btn settings-choice-card" data-meaning-lang="th">ไทย</button>
-                  <button type="button" class="mode-switch-btn settings-choice-card" data-meaning-lang="both">ไทย + EN</button>
-                </div>
-                <p class="settings-lang-note">100% Thai coverage across ES1, ES2, HSK 1–6 &amp; all 31 Reader stories.</p>
-              </div>
-
-              <div class="settings-block">
-                <p class="settings-row-title">Character font</p>
-                <div class="settings-choice-grid cols-3" id="hanziFontRow">
-                  <button type="button" class="mode-switch-btn settings-choice-card" data-font="serif">Serif · 宋体</button>
-                  <button type="button" class="mode-switch-btn settings-choice-card" data-font="sans">Sans · 黑体</button>
-                  <button type="button" class="mode-switch-btn settings-choice-card" data-font="hand">Brush · 楷体</button>
-                </div>
-              </div>
-
-              <div class="settings-block">
-                <div class="settings-goal-head">
-                  <p class="settings-row-title">Daily word goal</p>
-                  <div class="daily-goal-custom-row">
-                    <label for="dailyGoalCustomInput" class="daily-goal-custom-label">Custom:</label>
-                    <input type="number" id="dailyGoalCustomInput" class="daily-goal-custom-input" min="1" max="500" step="1" inputmode="numeric" aria-label="Custom daily goal">
-                    <span class="daily-goal-custom-unit">/ day</span>
-                  </div>
-                </div>
-                <div class="settings-choice-grid cols-4" id="dailyGoalRow">
-                  <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="10">10</button>
-                  <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="20">20</button>
-                  <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="30">30</button>
-                  <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="50">50</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Group 2: Quiz & Audio Toggles -->
-            <div class="settings-group settings-group-divided">
-              <div class="settings-toggle-row">
-                <div class="settings-row-copy">
-                  <p class="settings-row-title">Auto-play Mandarin audio</p>
-                  <p class="settings-row-sub">Pronounce characters automatically after answering or flipping.</p>
-                </div>
-                <button type="button" class="toggle-switch" id="autoPlaySoundToggle" role="switch" aria-checked="true"><span class="toggle-knob"></span></button>
-              </div>
-              <div class="settings-audio-status-row">
-                <span class="settings-audio-status" id="speechStatusLine">Checking Mandarin voice…</span>
-                <button type="button" class="mode-switch-btn speech-test-btn" id="testSpeechBtn">🔊 Test audio</button>
-              </div>
-              <div class="settings-toggle-row">
-                <div class="settings-row-copy">
-                  <p class="settings-row-title">Gentle sound effects (SFX)</p>
-                  <p class="settings-row-sub">Soft chimes for correct answers, combos, and round completion.</p>
-                </div>
-                <button type="button" class="toggle-switch" id="sfxToggle" role="switch" aria-checked="true"><span class="toggle-knob"></span></button>
-              </div>
-              <div class="settings-toggle-row">
-                <div class="settings-row-copy">
-                  <p class="settings-row-title">Look-alike distractors</p>
-                  <p class="settings-row-sub">Pick choices that share a component for deeper recognition.</p>
-                </div>
-                <button type="button" class="toggle-switch" id="lookAlikeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
-              </div>
-              <div class="settings-toggle-row">
-                <div class="settings-row-copy">
-                  <p class="settings-row-title">Hard mode (multi-meaning)</p>
-                  <p class="settings-row-sub">Require selecting all senses for polyphonic characters.</p>
-                </div>
-                <button type="button" class="toggle-switch" id="hardModeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
-              </div>
-              <button type="button" class="settings-action-row" id="openChapterProgressBtn">
-                <div class="settings-row-copy">
-                  <p class="settings-row-title">Chapter progress</p>
-                  <p class="settings-row-sub">Mark chapters studied to scope SRS "Review due" queue.</p>
-                </div>
-                <span class="menu-chevron">›</span>
-              </button>
-            </div>
-
-            <!-- Group 3: Account & Cloud Sync (Optional Firebase Google Sign-In) -->
-            <div class="settings-group settings-group-divided">
-              <div class="cloud-sync-head">
-                <p class="settings-row-title">Account &amp; Cloud Sync</p>
-                <span class="cloud-sync-badge" id="cloudSyncBadge">Local only</span>
-              </div>
-              <div class="cloud-sync-card" id="cloudSyncCard">
-                <div id="cloudSyncSignedOut">
-                  <p class="cloud-sync-desc">Optional — keep studying offline on this device, or sign in with Google to auto-sync progress, SRS &amp; notes across Mac and iPhone.</p>
-                  <button type="button" class="cloud-google-btn" id="cloudSignInGoogleBtn">
-                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.88-3.02c-1.07.72-2.44 1.15-4.05 1.15-3.12 0-5.76-2.11-6.7-4.95H1.3v3.12A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.3 14.27A7.2 7.2 0 0 1 4.92 12c0-.79.14-1.56.38-2.27V6.61H1.3A12 12 0 0 0 0 12c0 1.94.46 3.77 1.3 5.39l4-3.12Z"/><path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.59 1.79l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.3 6.61l4 3.12c.94-2.84 3.58-4.95 6.7-4.95Z"/></svg>
-                    <span>Continue with Google</span>
-                  </button>
-                  <p class="cloud-privacy-note">Stores only study stats, custom words, memory notes &amp; settings in your private user record. You can delete cloud data anytime.</p>
-                </div>
-                <div id="cloudSyncSignedIn" class="hidden">
-                  <div class="cloud-user-row">
-                    <div class="cloud-user-info">
-                      <p class="cloud-user-name" id="cloudUserName"></p>
-                      <p class="cloud-user-email" id="cloudUserEmail"></p>
-                    </div>
-                  </div>
-                  <div class="cloud-action-row">
-                    <button type="button" class="settings-util-card" id="cloudSyncNowBtn">↻ Sync now</button>
-                    <button type="button" class="settings-util-card" id="cloudSignOutBtn">Sign out</button>
-                  </div>
-                  <button type="button" class="cloud-delete-btn" id="cloudDeleteBtn">Delete cloud data &amp; account</button>
-                </div>
-                <p class="cloud-sync-note hidden" id="cloudSyncNote"></p>
-              </div>
-            </div>
-
-            <!-- Group 4: Backup & Data -->
-            <div class="settings-group settings-group-divided">
-              <p class="settings-row-title">Backup &amp; data</p>
-              <div class="settings-backup-grid">
-                <button type="button" class="settings-util-card" id="exportBackupBtn">⬇ Export JSON</button>
-                <button type="button" class="settings-util-card" id="importBackupBtn">⬆ Import JSON</button>
-              </div>
-              <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden">
-              <button type="button" class="settings-util-card settings-update-btn" id="checkUpdateBtn">↻ Check for updates</button>
-              <button type="button" class="app-version-footer" id="appVersionBtn"></button>
-            </div>
-          </div>
-        </section>
-
         <!-- ============ CHAPTER PROGRESS ============ -->
         <section id="chapterProgressScreen" class="focus-screen hidden">
           <div class="screen-header-back">
@@ -1273,6 +1104,175 @@
   <!-- ============ INTERACTIVE READER FLOATING WORD POPOVER ============ -->
   <div class="reader-popover hidden" id="readerPopover" role="dialog" aria-label="Word details popover"></div>
 
+  <!-- ============ SETTINGS (AI Studio Modal Dialog — direct body child above #bottomNav) ============ -->
+  <section id="settingsScreen" class="modal-backdrop settings-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="settings-modal-card" id="settingsModalCard">
+      <div class="settings-modal-head">
+        <div>
+          <h2 class="settings-modal-title" id="settingsModalTitle">Settings</h2>
+          <p class="settings-modal-sub">Appearance, quiz rules, and offline backup</p>
+        </div>
+        <button type="button" class="icon-btn settings-close-btn" id="settingsBackBtn" aria-label="Close settings">✕</button>
+      </div>
+
+      <!-- Highlighted PWA Install Card -->
+      <button type="button" class="settings-pwa-card hidden" data-pwa-install id="settingsInstallBtn">
+        <div class="settings-pwa-copy">
+          <span class="settings-pwa-title">Install HanZiFox PWA</span>
+          <span class="settings-pwa-sub">Add to your Home Screen or Mac Dock for full-screen offline study.</span>
+        </div>
+        <span class="settings-pwa-cta">⬇ Install App</span>
+      </button>
+
+      <!-- Group 1: Appearance & Goal -->
+      <div class="settings-group">
+        <div class="settings-inline-row">
+          <div class="settings-row-copy">
+            <p class="settings-row-title">Appearance</p>
+            <p class="settings-row-sub">Follow system, or pick Light / Dark</p>
+          </div>
+          <div class="mode-switch settings-compact-switch" id="themeModeRow">
+            <button type="button" class="mode-switch-btn" data-theme-mode="system">Auto</button>
+            <button type="button" class="mode-switch-btn" data-theme-mode="light">☀️ Light</button>
+            <button type="button" class="mode-switch-btn" data-theme-mode="dark">🌙 Dark</button>
+          </div>
+        </div>
+
+        <div class="settings-block">
+          <p class="settings-row-title">Color theme</p>
+          <div class="settings-choice-grid cols-3" id="paletteRow">
+            <button type="button" class="mode-switch-btn settings-choice-card" data-palette="pastel">Pastel</button>
+            <button type="button" class="mode-switch-btn settings-choice-card" data-palette="indigo">Indigo</button>
+            <button type="button" class="mode-switch-btn settings-choice-card" data-palette="sage">Sage</button>
+          </div>
+        </div>
+
+        <div class="settings-block">
+          <p class="settings-row-title">Meaning language</p>
+          <div class="settings-choice-grid cols-3" id="meaningLangRow">
+            <button type="button" class="mode-switch-btn settings-choice-card" data-meaning-lang="en">EN</button>
+            <button type="button" class="mode-switch-btn settings-choice-card" data-meaning-lang="th">ไทย</button>
+            <button type="button" class="mode-switch-btn settings-choice-card" data-meaning-lang="both">ไทย + EN</button>
+          </div>
+          <p class="settings-lang-note">100% Thai coverage across ES1, ES2, HSK 1–6 &amp; all 31 Reader stories.</p>
+        </div>
+
+        <div class="settings-block">
+          <p class="settings-row-title">Character font</p>
+          <div class="settings-choice-grid cols-3" id="hanziFontRow">
+            <button type="button" class="mode-switch-btn settings-choice-card" data-font="serif">Serif · 宋体</button>
+            <button type="button" class="mode-switch-btn settings-choice-card" data-font="sans">Sans · 黑体</button>
+            <button type="button" class="mode-switch-btn settings-choice-card" data-font="hand">Brush · 楷体</button>
+          </div>
+        </div>
+
+        <div class="settings-block">
+          <div class="settings-goal-head">
+            <p class="settings-row-title">Daily word goal</p>
+            <div class="daily-goal-custom-row">
+              <label for="dailyGoalCustomInput" class="daily-goal-custom-label">Custom:</label>
+              <input type="number" id="dailyGoalCustomInput" class="daily-goal-custom-input" min="1" max="500" step="1" inputmode="numeric" aria-label="Custom daily goal">
+              <span class="daily-goal-custom-unit">/ day</span>
+            </div>
+          </div>
+          <div class="settings-choice-grid cols-4" id="dailyGoalRow">
+            <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="10">10</button>
+            <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="20">20</button>
+            <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="30">30</button>
+            <button type="button" class="mode-switch-btn settings-choice-card is-mono" data-goal="50">50</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Group 2: Quiz & Audio Toggles -->
+      <div class="settings-group settings-group-divided">
+        <div class="settings-toggle-row">
+          <div class="settings-row-copy">
+            <p class="settings-row-title">Auto-play Mandarin audio</p>
+            <p class="settings-row-sub">Pronounce characters automatically after answering or flipping.</p>
+          </div>
+          <button type="button" class="toggle-switch" id="autoPlaySoundToggle" role="switch" aria-checked="true"><span class="toggle-knob"></span></button>
+        </div>
+        <div class="settings-audio-status-row">
+          <span class="settings-audio-status" id="speechStatusLine">Checking Mandarin voice…</span>
+          <button type="button" class="mode-switch-btn speech-test-btn" id="testSpeechBtn">🔊 Test audio</button>
+        </div>
+        <div class="settings-toggle-row">
+          <div class="settings-row-copy">
+            <p class="settings-row-title">Gentle sound effects (SFX)</p>
+            <p class="settings-row-sub">Soft chimes for correct answers, combos, and round completion.</p>
+          </div>
+          <button type="button" class="toggle-switch" id="sfxToggle" role="switch" aria-checked="true"><span class="toggle-knob"></span></button>
+        </div>
+        <div class="settings-toggle-row">
+          <div class="settings-row-copy">
+            <p class="settings-row-title">Look-alike distractors</p>
+            <p class="settings-row-sub">Pick choices that share a component for deeper recognition.</p>
+          </div>
+          <button type="button" class="toggle-switch" id="lookAlikeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
+        </div>
+        <div class="settings-toggle-row">
+          <div class="settings-row-copy">
+            <p class="settings-row-title">Hard mode (multi-meaning)</p>
+            <p class="settings-row-sub">Require selecting all senses for polyphonic characters.</p>
+          </div>
+          <button type="button" class="toggle-switch" id="hardModeToggle" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>
+        </div>
+        <button type="button" class="settings-action-row" id="openChapterProgressBtn">
+          <div class="settings-row-copy">
+            <p class="settings-row-title">Chapter progress</p>
+            <p class="settings-row-sub">Mark chapters studied to scope SRS "Review due" queue.</p>
+          </div>
+          <span class="menu-chevron">›</span>
+        </button>
+      </div>
+
+      <!-- Group 3: Account & Cloud Sync (Optional Firebase Google Sign-In) -->
+      <div class="settings-group settings-group-divided">
+        <div class="cloud-sync-head">
+          <p class="settings-row-title">Account &amp; Cloud Sync</p>
+          <span class="cloud-sync-badge" id="cloudSyncBadge">Local only</span>
+        </div>
+        <div class="cloud-sync-card" id="cloudSyncCard">
+          <div id="cloudSyncSignedOut">
+            <p class="cloud-sync-desc">Optional — keep studying offline on this device, or sign in with Google to auto-sync progress, SRS &amp; notes across Mac and iPhone.</p>
+            <button type="button" class="cloud-google-btn" id="cloudSignInGoogleBtn">
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.88-3.02c-1.07.72-2.44 1.15-4.05 1.15-3.12 0-5.76-2.11-6.7-4.95H1.3v3.12A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.3 14.27A7.2 7.2 0 0 1 4.92 12c0-.79.14-1.56.38-2.27V6.61H1.3A12 12 0 0 0 0 12c0 1.94.46 3.77 1.3 5.39l4-3.12Z"/><path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.59 1.79l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.3 6.61l4 3.12c.94-2.84 3.58-4.95 6.7-4.95Z"/></svg>
+              <span>Continue with Google</span>
+            </button>
+            <p class="cloud-privacy-note">Stores only study stats, custom words, memory notes &amp; settings in your private user record. You can delete cloud data anytime.</p>
+          </div>
+          <div id="cloudSyncSignedIn" class="hidden">
+            <div class="cloud-user-row">
+              <div class="cloud-user-info">
+                <p class="cloud-user-name" id="cloudUserName"></p>
+                <p class="cloud-user-email" id="cloudUserEmail"></p>
+              </div>
+            </div>
+            <div class="cloud-action-row">
+              <button type="button" class="settings-util-card" id="cloudSyncNowBtn">↻ Sync now</button>
+              <button type="button" class="settings-util-card" id="cloudSignOutBtn">Sign out</button>
+            </div>
+            <button type="button" class="cloud-delete-btn" id="cloudDeleteBtn">Delete cloud data &amp; account</button>
+          </div>
+          <p class="cloud-sync-note hidden" id="cloudSyncNote"></p>
+        </div>
+      </div>
+
+      <!-- Group 4: Backup & Data -->
+      <div class="settings-group settings-group-divided">
+        <p class="settings-row-title">Backup &amp; data</p>
+        <div class="settings-backup-grid">
+          <button type="button" class="settings-util-card" id="exportBackupBtn">⬇ Export JSON</button>
+          <button type="button" class="settings-util-card" id="importBackupBtn">⬆ Import JSON</button>
+        </div>
+        <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden">
+        <button type="button" class="settings-util-card settings-update-btn" id="checkUpdateBtn">↻ Check for updates</button>
+        <button type="button" class="app-version-footer" id="appVersionBtn"></button>
+      </div>
+    </div>
+  </section>
+
   <!-- ============ PWA INSTALL GUIDE MODAL ============ -->
   <div class="modal-backdrop hidden" id="pwaInstallModal" role="dialog" aria-modal="true" aria-labelledby="pwaInstallTitle">
     <div class="modal-card">
@@ -1287,9 +1287,9 @@
   <!-- ============ SPEECH NOTICE TOAST ============ -->
   <div class="speech-toast hidden" id="speechToast" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=178"></script>
+  <script src="data.js?v=179"></script>
   <!-- character composition data (CHARS/COMPONENTS) — separate file, LGPL v3, see NOTICE.md -->
-  <script src="chars.js?v=178"></script>
-  <script type="module" src="script.js?v=178"></script>
+  <script src="chars.js?v=179"></script>
+  <script type="module" src="script.js?v=179"></script>
 </body>
 </html>

@@ -3674,7 +3674,7 @@ body.hanzi-font-hand .hanzi-font-trigger{ font-family:'Ma Shan Zheng',cursive; f
    ===================================================================== */
 .settings-modal-backdrop{
   z-index:90;
-  padding:16px;
+  padding:calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
 }
 .settings-modal-card{
   width:100%;
