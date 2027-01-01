@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { calcStrokeCharSize, quizWriterOptions, IS_HANZI } from '../js/writing.js';
+import { calcStrokeCharSize, calcDrawingWidth, quizWriterOptions, smoothUserStrokePath, IS_HANZI } from '../js/writing.js';
 import { normalizePalette, normalizeHanziFont, normalizeDailyGoal, normalizeThemeMode } from '../js/prefs.js';
 
 describe('writing & preference helpers', () => {
@@ -23,10 +23,26 @@ describe('writing & preference helpers', () => {
     assert.equal(opts.showCharacter, false);
     assert.equal(opts.showOutline, false);
     assert.equal(opts.padding, 15);
+    assert.equal(opts.drawingWidth, calcDrawingWidth(270));
+    assert.ok(opts.drawingWidth >= 16 && opts.drawingWidth <= 22, `drawingWidth=${opts.drawingWidth}`);
 
     assert.equal(IS_HANZI.test('颜'), true);
     assert.equal(IS_HANZI.test('T'), false);
     assert.equal(IS_HANZI.test('〇'), false);
+  });
+
+  it('smooths raw user-stroke polylines into quadratic curves while ignoring glyph paths', () => {
+    // Glyph paths with Q/Z must never be modified
+    assert.equal(smoothUserStrokePath('M 10 10 Q 50 20 90 10 Z'), null);
+
+    // Wobbly horizontal stroke should smooth into a Q-spline with reduced vertical wobble
+    const wobbly = 'M 20 100 L 50 108 L 80 93 L 110 107 L 140 94 L 170 100';
+    const smoothed = smoothUserStrokePath(wobbly);
+    assert.ok(smoothed && smoothed.includes(' Q '), `expected Q curve, got: ${smoothed}`);
+    const nums = smoothed.match(/-?\d+(?:\.\d+)?/g).map(Number);
+    const ys = nums.filter((_, i) => i % 2 === 1);
+    const maxDev = Math.max(...ys.map((y) => Math.abs(y - 100)));
+    assert.ok(maxDev < 5.5, `expected reduced wobble (< 5.5px), got maxDev=${maxDev}`);
   });
 
   it('normalizes legacy and unknown palette / font preference values safely', () => {

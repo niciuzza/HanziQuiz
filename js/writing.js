@@ -30,16 +30,132 @@ export function calcStrokeCharSize(charCount, availWidth, large = false){
   return Math.max(128, Math.min(220, Math.floor((avail - gap * (cols - 1)) / cols)));
 }
 
+export function calcDrawingWidth(size){
+  return Math.max(16, Math.round((Number(size) || 240) / 14));
+}
+
 export function quizWriterOptions(size){
   return {
     width: size,
     height: size,
     padding: Math.round(size / 18),
+    drawingWidth: calcDrawingWidth(size),
     showCharacter: false,
     showOutline: false,
     showHintAfterMisses: 3,
     leniency: QUIZ_LENIENCY,
   };
+}
+
+// Smooths a raw HanziWriter user-stroke polyline ("M x0 y0 L x1 y1 ...") into a
+// rounded Quadratic Bézier SVG path with gentle straight-line stabilization for
+// nearly-straight strokes (一, 丨, 丿, ㇏) while preserving hooks and curves.
+export function smoothUserStrokePath(d){
+  if (!d || typeof d !== 'string' || /[QCAZqcaz]/.test(d)) return null;
+  const nums = d.match(/-?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length < 6 || nums.length % 2 !== 0) return null;
+
+  const raw = [];
+  for (let i = 0; i < nums.length; i += 2) {
+    raw.push({ x: Number(nums[i]), y: Number(nums[i + 1]) });
+  }
+  if (raw.length < 3) return null;
+
+  // 1. Filter out micro-jitter points closer than 4px
+  const pts = [raw[0]];
+  for (let i = 1; i < raw.length - 1; i++) {
+    const prev = pts[pts.length - 1];
+    if (Math.hypot(raw[i].x - prev.x, raw[i].y - prev.y) >= 4) {
+      pts.push(raw[i]);
+    }
+  }
+  pts.push(raw[raw.length - 1]);
+  if (pts.length < 3) {
+    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[pts.length - 1].x.toFixed(1)} ${pts[pts.length - 1].y.toFixed(1)}`;
+  }
+
+  // 2. Gentle straight-line stabilization when stroke is nearly straight
+  const start = pts[0];
+  const end = pts[pts.length - 1];
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const chordLen = Math.hypot(dx, dy);
+  let working = pts.map((p) => ({ x: p.x, y: p.y }));
+
+  if (chordLen > 12) {
+    let maxDev = 0;
+    for (let i = 1; i < working.length - 1; i++) {
+      const dist = Math.abs((working[i].x - start.x) * dy - (working[i].y - start.y) * dx) / chordLen;
+      if (dist > maxDev) maxDev = dist;
+    }
+    if (maxDev / chordLen < 0.16) {
+      const blend = 0.42;
+      for (let i = 1; i < working.length - 1; i++) {
+        const t = ((working[i].x - start.x) * dx + (working[i].y - start.y) * dy) / (chordLen * chordLen);
+        const projX = start.x + t * dx;
+        const projY = start.y + t * dy;
+        working[i] = {
+          x: working[i].x + (projX - working[i].x) * blend,
+          y: working[i].y + (projY - working[i].y) * blend,
+        };
+      }
+    }
+  }
+
+  // 3. One pass of weighted neighbor smoothing (endpoints stay pinned)
+  const smoothed = [working[0]];
+  for (let i = 1; i < working.length - 1; i++) {
+    const p0 = working[i - 1];
+    const p1 = working[i];
+    const p2 = working[i + 1];
+    smoothed.push({
+      x: p0.x * 0.2 + p1.x * 0.6 + p2.x * 0.2,
+      y: p0.y * 0.2 + p1.y * 0.6 + p2.y * 0.2,
+    });
+  }
+  smoothed.push(working[working.length - 1]);
+
+  // 4. Emit Quadratic Bézier spline through midpoints
+  const fmt = (n) => n.toFixed(1);
+  let out = `M ${fmt(smoothed[0].x)} ${fmt(smoothed[0].y)}`;
+  for (let i = 1; i < smoothed.length - 1; i++) {
+    const midX = (smoothed[i].x + smoothed[i + 1].x) / 2;
+    const midY = (smoothed[i].y + smoothed[i + 1].y) / 2;
+    out += ` Q ${fmt(smoothed[i].x)} ${fmt(smoothed[i].y)} ${fmt(midX)} ${fmt(midY)}`;
+  }
+  const last = smoothed[smoothed.length - 1];
+  out += ` L ${fmt(last.x)} ${fmt(last.y)}`;
+  return out;
+}
+
+function attachStrokeSmoother(container){
+  if (typeof MutationObserver === 'undefined' || !container) return () => {};
+  let busy = false;
+  const smoothPathEl = (el) => {
+    if (busy || !el || el.tagName !== 'path') return;
+    if (el.getAttribute('fill') !== 'none') return;
+    const d = el.getAttribute('d');
+    const next = smoothUserStrokePath(d);
+    if (next && next !== d) {
+      busy = true;
+      try { el.setAttribute('d', next); }
+      finally { busy = false; }
+    }
+  };
+  const observer = new MutationObserver((mutations) => {
+    if (busy) return;
+    for (const m of mutations) {
+      if (m.type === 'attributes' && m.attributeName === 'd') {
+        smoothPathEl(m.target);
+      } else if (m.type === 'childList') {
+        m.addedNodes.forEach((node) => {
+          if (node && node.tagName === 'path') smoothPathEl(node);
+        });
+      }
+    }
+  });
+  observer.observe(container, { subtree: true, attributes: true, attributeFilter: ['d'], childList: true });
+  return () => observer.disconnect();
 }
 
 let hanziWriterLoadPromise = null;
@@ -220,10 +336,15 @@ export function startInlineWriteQuiz(w, { isActive, onWordComplete }){
     let totalMistakes = 0;
     let quizzedCount = 0;
     let activeWriter = null;
+    let disconnectSmoother = null;
     let previewToken = 0;
     inlineWriteCleanup = () => {
       previewToken++;
       previewBtn.onclick = null;
+      if (disconnectSmoother) {
+        disconnectSmoother();
+        disconnectSmoother = null;
+      }
       if (activeWriter) {
         try { activeWriter.cancelQuiz(); } catch (e) {}
         activeWriter = null;
@@ -256,6 +377,7 @@ export function startInlineWriteQuiz(w, { isActive, onWordComplete }){
       }
 
       slotEls.forEach((el, i) => el.classList.toggle('active', i === step));
+      if (disconnectSmoother) { disconnectSmoother(); disconnectSmoother = null; }
       box.innerHTML = '';
       appendMizigeGrid(box);
 
@@ -281,6 +403,7 @@ export function startInlineWriteQuiz(w, { isActive, onWordComplete }){
         return;
       }
       activeWriter = writer;
+      disconnectSmoother = attachStrokeSmoother(box);
 
       let isPreviewing = false;
       let previewUsed = false;

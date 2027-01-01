@@ -1256,6 +1256,7 @@ input::placeholder{ color:var(--text-muted); }
   display:flex; align-items:center; justify-content:center;
 }
 .write-canvas-box > svg:not(.mizige-grid){ position:relative; z-index:1; }
+.write-canvas-box > svg:not(.mizige-grid) path[fill="none"]{ stroke-linecap:round; stroke-linejoin:round; }
 .write-fox-brush{
   position:absolute;
   right:10px;
