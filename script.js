@@ -379,13 +379,34 @@ function saveSession(){
 }
 
 function migrateRenamedKeys(){
-  const { statsChanged, srsChanged } = migrateStatsAndSrs(statsMap, srsMap, RENAMED_STAT_KEYS);
+  const keyMap = {
+    ...RENAMED_STAT_KEYS,
+    ...(typeof VOCAB_KEY_ALIASES !== 'undefined' ? VOCAB_KEY_ALIASES : {}),
+  };
+  const { statsChanged, srsChanged } = migrateStatsAndSrs(statsMap, srsMap, keyMap);
   if (statsChanged) saveStats();
   if (srsChanged) saveSrs();
 
+  let statusChanged = false;
+  let notesChanged = false;
+  Object.entries(keyMap).forEach(([oldKey, newKey]) => {
+    if (statusMap[oldKey]) {
+      if (!statusMap[newKey]) statusMap[newKey] = statusMap[oldKey];
+      delete statusMap[oldKey];
+      statusChanged = true;
+    }
+    if (notesMap[oldKey]) {
+      if (!notesMap[newKey]) notesMap[newKey] = notesMap[oldKey];
+      delete notesMap[oldKey];
+      notesChanged = true;
+    }
+  });
+  if (statusChanged) saveStatusMap();
+  if (notesChanged) saveNotesMap();
+
   let sessionChanged = false;
   const remapKey = (k) => {
-    if (RENAMED_STAT_KEYS[k]) { sessionChanged = true; return RENAMED_STAT_KEYS[k]; }
+    if (keyMap[k]) { sessionChanged = true; return keyMap[k]; }
     return k;
   };
   if (Array.isArray(roundKeys)) roundKeys = [...new Set(roundKeys.map(remapKey))];
@@ -397,40 +418,54 @@ function migrateRenamedKeys(){
     const raw = localStorage.getItem(FLASHCARD_SESSION_KEY);
     if (raw) {
       const fs = JSON.parse(raw);
-      if (Array.isArray(fs.poolKeys) && fs.poolKeys.some(k => RENAMED_STAT_KEYS[k])) {
-        fs.poolKeys = fs.poolKeys.map(k => RENAMED_STAT_KEYS[k] || k);
+      if (Array.isArray(fs.poolKeys) && fs.poolKeys.some(k => keyMap[k])) {
+        fs.poolKeys = [...new Set(fs.poolKeys.map(k => keyMap[k] || k))];
         localStorage.setItem(FLASHCARD_SESSION_KEY, JSON.stringify(fs));
       }
     }
   } catch (e) {}
 }
 
-/* ---------- combined pool: built-in lists + user's custom words ---------- */
-// Merging all 8 built-in lists (6,445 rows) + custom words is invariant except when custom
-// `words` changes, so cache the merged base entries once and only attach live stats/SRS on read.
+/* ---------- combined pool: centralized VOCAB + DECK_LISTS + user's custom words ---------- */
+// Merging the canonical VOCAB dictionary across all decks + custom words is invariant except
+// when custom `words` changes, so cache the merged base entries once and only attach live
+// stats/SRS on read.
 let basePoolCache = null;
 function invalidateBasePool(){ basePoolCache = null; }
 function basePool(){
   if (basePoolCache) return basePoolCache;
   const map = new Map();
-  Object.entries(BUILTIN_LISTS).forEach(([tag, list]) => {
-    list.forEach(([c, p, m, pos, topic, chapter]) => {
-      const k = statKey(c, m);
-      if (!map.has(k)) map.set(k, { key: k, c, p, m, tags: new Set(), pos: pos || null, topic: topic || null, chapters: {} });
-      // a word can be shared across lists (e.g. HSK1 and ES1 both teaching 八), each with its
-      // own book's own lesson order — a single word can genuinely have a different chapter
-      // number per list, so chapters is keyed by list tag rather than one shared value
-      if (chapter) map.get(k).chapters[tag] = chapter;
-      map.get(k).tags.add(tag);
+  if (typeof VOCAB !== 'undefined' && typeof DECK_LISTS !== 'undefined') {
+    Object.entries(DECK_LISTS).forEach(([tag, entries]) => {
+      entries.forEach((entry) => {
+        const vocabId = Array.isArray(entry) ? entry[0] : entry;
+        const chapter = Array.isArray(entry) ? entry[1] : undefined;
+        const row = VOCAB[vocabId];
+        if (!row) return;
+        const [c, p, m, pos, topic] = row;
+        const k = statKey(c, m);
+        if (!map.has(k)) map.set(k, { key: k, vocabId, c, p, m, tags: new Set(), pos: pos || null, topic: topic || null, chapters: {} });
+        if (chapter) map.get(k).chapters[tag] = chapter;
+        map.get(k).tags.add(tag);
+      });
     });
-  });
+  } else {
+    Object.entries(BUILTIN_LISTS).forEach(([tag, list]) => {
+      list.forEach(([c, p, m, pos, topic, chapter]) => {
+        const k = statKey(c, m);
+        if (!map.has(k)) map.set(k, { key: k, c, p, m, tags: new Set(), pos: pos || null, topic: topic || null, chapters: {} });
+        if (chapter) map.get(k).chapters[tag] = chapter;
+        map.get(k).tags.add(tag);
+      });
+    });
+  }
   words.forEach(w => {
     const k = statKey(w.c, w.m);
     if (!map.has(k)) map.set(k, { key: k, c: w.c, p: w.p, m: w.m, tags: new Set(), pos: w.pos || null, topic: w.topic || null, chapters: {} });
     w.tags.forEach(t => map.get(k).tags.add(t));
   });
   basePoolCache = [...map.values()].map(w => ({
-    key: w.key, c: w.c, p: w.p, m: w.m,
+    key: w.key, vocabId: w.vocabId || null, c: w.c, p: w.p, m: w.m,
     tags: [...w.tags], pos: w.pos, topic: w.topic, chapters: w.chapters,
     pDetoned: detone(w.p), mLower: w.m.toLowerCase(),
   }));

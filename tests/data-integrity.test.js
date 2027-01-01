@@ -8,7 +8,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function loadDataLists(){
   const src = fs.readFileSync(path.join(REPO, 'data.js'), 'utf8').replace(/const /g, 'var ');
-  return new Function(`${src}; return {FULL_HSK1, FULL_HSK2, FULL_HSK3, FULL_HSK4, FULL_HSK5, FULL_HSK6, FULL_ES1, FULL_ES2};`)();
+  return new Function(`${src}; return {VOCAB, DECK_LISTS, VOCAB_KEY_ALIASES, FULL_HSK1, FULL_HSK2, FULL_HSK3, FULL_HSK4, FULL_HSK5, FULL_HSK6, FULL_ES1, FULL_ES2};`)();
 }
 
 function loadChars(){
@@ -17,9 +17,38 @@ function loadChars(){
 }
 
 describe('repository data and PWA contract integrity', () => {
-  const lists = loadDataLists();
+  const dataExports = loadDataLists();
+  const { VOCAB, DECK_LISTS, VOCAB_KEY_ALIASES, ...lists } = dataExports;
   const { CHARS } = loadChars();
   const scriptSrc = fs.readFileSync(path.join(REPO, 'script.js'), 'utf8');
+
+  it('stores canonical words once in VOCAB and links decks cleanly via DECK_LISTS', () => {
+    assert.ok(VOCAB && typeof VOCAB === 'object');
+    assert.ok(DECK_LISTS && typeof DECK_LISTS === 'object');
+    assert.ok(VOCAB_KEY_ALIASES && typeof VOCAB_KEY_ALIASES === 'object');
+
+    const referencedIds = new Set();
+    for (const [deck, entries] of Object.entries(DECK_LISTS)) {
+      const seenInDeck = new Set();
+      entries.forEach((entry, idx) => {
+        const id = Array.isArray(entry) ? entry[0] : entry;
+        assert.ok(VOCAB[id], `DECK_LISTS.${deck}[${idx}] references missing VOCAB id: ${id}`);
+        assert.equal(seenInDeck.has(id), false, `DECK_LISTS.${deck}[${idx}] duplicate id: ${id}`);
+        seenInDeck.add(id);
+        referencedIds.add(id);
+      });
+    }
+
+    // No orphaned entries in VOCAB
+    const allVocabIds = Object.keys(VOCAB);
+    assert.equal(referencedIds.size, allVocabIds.length, 'VOCAB should have no unreferenced orphan entries');
+
+    // Cross-deck shared words link to the exact same canonical VOCAB entry
+    const hsk1Ids = new Set(DECK_LISTS.HSK1.map((e) => (Array.isArray(e) ? e[0] : e)));
+    const es1Ids = new Set(DECK_LISTS.ES1.map((e) => (Array.isArray(e) ? e[0] : e)));
+    assert.ok(hsk1Ids.has('爸爸|bàba') && es1Ids.has('爸爸|bàba'), '爸爸|bàba should be shared between HSK1 and ES1');
+    assert.ok(hsk1Ids.has('爱|ài') && es1Ids.has('爱|ài'), '爱|ài should be shared between HSK1 and ES1');
+  });
 
   it('keeps TOPICS and POS_LIST parseable in script.js for tools/apply-topics.js', () => {
     const topicsLine = scriptSrc.split('\n').find(l => l.startsWith('const TOPICS = '));
