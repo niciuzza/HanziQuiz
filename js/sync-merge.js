@@ -3,6 +3,7 @@
 
 import { isPlainObject, normalizeImportedWords } from './backup.js';
 import { statKey } from './quiz-logic.js';
+import { mergePrivateDecks } from './private-decks.js';
 
 const STAT_FIELDS = ['correct', 'wrong', 'dontknow', 'writeCorrect', 'writeWrong'];
 
@@ -126,6 +127,13 @@ export function mergeSyncPayloads(local, remote, nowMs = Date.now()){
     ...(Array.isArray(local.knownComponents) ? local.knownComponents : []),
   ].filter((x) => typeof x === 'string' && x.length > 0))];
 
+  const { privateDecks, deletedPrivateDecks } = mergePrivateDecks(
+    local.privateDecks,
+    remote.privateDecks,
+    local.deletedPrivateDecks,
+    remote.deletedPrivateDecks,
+  );
+
   return stripUndefined({
     app: 'HanZiFox',
     schemaVersion: 1,
@@ -141,6 +149,8 @@ export function mergeSyncPayloads(local, remote, nowMs = Date.now()){
     notesMap: mergeKeyedRecords(local.notesMap, remote.notesMap, localIsNewer),
     knownComponents: mergedComponents,
     savedArticles: mergeSavedArticles(local.savedArticles, remote.savedArticles),
+    privateDecks,
+    deletedPrivateDecks,
     settings: mergeKeyedRecords(local.settings, remote.settings, localIsNewer),
   });
 }

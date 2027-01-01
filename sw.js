@@ -23,6 +23,7 @@ const CORE_ASSETS = [
   './js/flashcards-ui.js',
   './js/progress-ui.js',
   './js/decks-ui.js',
+  './js/private-decks.js',
   './js/examples.js',
   './js/examples/index.js',
   './js/backup.js',

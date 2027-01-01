@@ -7,7 +7,7 @@ export function isPlainObject(v){
 
 export function buildBackupPayload({
   build, words, statsMap, srsMap, chapterProgress, activityMap,
-  statusMap, notesMap, knownComponents, savedArticles, settings,
+  statusMap, notesMap, knownComponents, savedArticles, privateDecks, deletedPrivateDecks, settings,
 }, now = new Date()){
   return {
     app: 'HanZiFox',
@@ -23,6 +23,8 @@ export function buildBackupPayload({
     notesMap: isPlainObject(notesMap) ? notesMap : {},
     knownComponents: Array.isArray(knownComponents) ? knownComponents : [],
     savedArticles: Array.isArray(savedArticles) ? savedArticles : [],
+    privateDecks: isPlainObject(privateDecks) ? privateDecks : {},
+    deletedPrivateDecks: isPlainObject(deletedPrivateDecks) ? deletedPrivateDecks : {},
     settings,
   };
 }

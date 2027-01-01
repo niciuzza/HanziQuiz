@@ -12,6 +12,14 @@ export const FIREBASE_CONFIG = {
   appId: '1:195323006332:web:3f887bd565388c1ec628f9',
 };
 
+export const ADMIN_UIDS = [
+  'PEEmh4B6NdaScIDZqWrePHb1Q682',
+];
+
+export function isAdminUid(uid, list = ADMIN_UIDS){
+  return Boolean(uid && Array.isArray(list) && list.includes(uid));
+}
+
 export function isFirebaseConfigured(cfg = FIREBASE_CONFIG){
   return Boolean(
     cfg

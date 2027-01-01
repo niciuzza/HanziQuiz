@@ -33,6 +33,8 @@ import { createExampleFinder } from './js/examples.js';
 import { getDisplayMeaning } from './js/i18n-th.js';
 import { replayAnim, bindInteractiveFoxes } from './js/motion.js';
 import { createCloudSyncController } from './js/cloud-sync.js';
+import { isAdminUid } from './js/firebase-config.js';
+import { parsePrivateDeckFile, buildPrivateDeckRows } from './js/private-decks.js';
 
 const STORAGE_KEY = 'hsk-vocab-words';
 const STATS_KEY = 'hsk-vocab-stats';
@@ -43,6 +45,8 @@ const STATUS_KEY = 'hsk-vocab-status';
 const NOTES_KEY = 'hsk-vocab-notes';
 const KNOWN_COMP_KEY = 'hsk-vocab-known-components';
 const SAVED_ARTICLES_KEY = 'hsk-vocab-reader-saved';
+const PRIVATE_DECKS_KEY = 'hsk-vocab-private-decks';
+const DELETED_PRIVATE_DECKS_KEY = 'hsk-vocab-deleted-private-decks';
 const FLASHCARD_SESSION_KEY = 'hsk-vocab-flashcard-session';
 const LAST_STUDY_MODE_KEY = 'hsk-vocab-last-study-mode'; // 'quiz' or 'flashcards' — which resumable session to prefer on load if both exist
 const CHAPTER_PROGRESS_KEY = 'hsk-vocab-chapter-progress'; // { [listTag]: chapterNumber } — "studied through chapter N", set explicitly in Settings/end-of-session, never inferred from whatever's browsed in the picker
@@ -137,6 +141,8 @@ let statusMap = {}; // key (c::m) -> 'new' | 'learning' | 'known'
 let notesMap = {}; // key (c::m) -> personal memory note (mnemonic)
 let manualKnownComponents = []; // array of component characters manually marked known
 let savedArticles = []; // offline saved/pasted Reader articles
+let privateDecks = {}; // account-private decks stored in Firestore (never committed to public data.js)
+let deletedPrivateDecks = {}; // tombstone map { [deckId]: deletedAtMs } for cross-device deletion sync
 let screen = 'home'; // 'home' | 'learningHome' | 'reader' | 'wordDecks' | 'myProgress' | 'quiz' | ...
 let screenBeforeSettings = 'home';
 // Word Detail and Component open each other freely — a word's piece, a word from that piece's
@@ -291,11 +297,29 @@ function loadExtraLearningData(){
     const a = JSON.parse(localStorage.getItem(SAVED_ARTICLES_KEY) || '[]');
     savedArticles = Array.isArray(a) ? a : [];
   } catch (e) { savedArticles = []; }
+  try {
+    const pd = JSON.parse(localStorage.getItem(PRIVATE_DECKS_KEY) || '{}');
+    privateDecks = isPlainObject(pd) ? pd : {};
+  } catch (e) { privateDecks = {}; }
+  try {
+    const dp = JSON.parse(localStorage.getItem(DELETED_PRIVATE_DECKS_KEY) || '{}');
+    deletedPrivateDecks = isPlainObject(dp) ? dp : {};
+  } catch (e) { deletedPrivateDecks = {}; }
 }
 function saveStatusMap(){ try { localStorage.setItem(STATUS_KEY, JSON.stringify(statusMap)); } catch (e) {} notifyCloudMutation(); }
 function saveNotesMap(){ try { localStorage.setItem(NOTES_KEY, JSON.stringify(notesMap)); } catch (e) {} notifyCloudMutation(); }
 function saveKnownComponents(){ try { localStorage.setItem(KNOWN_COMP_KEY, JSON.stringify(manualKnownComponents)); } catch (e) {} notifyCloudMutation(); }
 function saveSavedArticles(){ try { localStorage.setItem(SAVED_ARTICLES_KEY, JSON.stringify(savedArticles.slice(0, 30))); } catch (e) {} notifyCloudMutation(); }
+function savePrivateDecks(){
+  invalidateBasePool();
+  try { localStorage.setItem(PRIVATE_DECKS_KEY, JSON.stringify(privateDecks)); } catch (e) {}
+  try { localStorage.setItem(DELETED_PRIVATE_DECKS_KEY, JSON.stringify(deletedPrivateDecks)); } catch (e) {}
+  notifyCloudMutation();
+}
+function getAllDecks(){
+  const privRows = buildPrivateDeckRows(privateDecks, typeof VOCAB !== 'undefined' ? VOCAB : null);
+  return { ...BUILTIN_LISTS, ...privRows };
+}
 
 function setWordStatus(key, nextStatus){
   if (!key) return;
@@ -459,6 +483,15 @@ function basePool(){
       });
     });
   }
+  const privRows = buildPrivateDeckRows(privateDecks, typeof VOCAB !== 'undefined' ? VOCAB : null);
+  Object.entries(privRows).forEach(([tag, list]) => {
+    list.forEach(([c, p, m, pos, topic, chapter]) => {
+      const k = statKey(c, m);
+      if (!map.has(k)) map.set(k, { key: k, c, p, m, tags: new Set(), pos: pos || null, topic: topic || null, chapters: {} });
+      if (chapter) map.get(k).chapters[tag] = chapter;
+      map.get(k).tags.add(tag);
+    });
+  });
   words.forEach(w => {
     const k = statKey(w.c, w.m);
     if (!map.has(k)) map.set(k, { key: k, c: w.c, p: w.p, m: w.m, tags: new Set(), pos: w.pos || null, topic: w.topic || null, chapters: {} });
@@ -564,6 +597,15 @@ function loadWords(){
   } catch (e) {
     words = [];
   }
+  const privRows = buildPrivateDeckRows(privateDecks, typeof VOCAB !== 'undefined' ? VOCAB : null);
+  Object.entries(privRows).forEach(([tag, list]) => {
+    list.forEach(([c, p, m, pos, topic, chapter]) => {
+      const k = statKey(c, m);
+      if (!map.has(k)) map.set(k, { key: k, c, p, m, tags: new Set(), pos: pos || null, topic: topic || null, chapters: {} });
+      if (chapter) map.get(k).chapters[tag] = chapter;
+      map.get(k).tags.add(tag);
+    });
+  });
   words.forEach(w => { if (!w.tags) w.tags = [w.tag || 'untagged']; });
   invalidateBasePool();
   decksCtrl.renderList();
@@ -889,15 +931,19 @@ document.getElementById('topicSelect').onchange = (e) => {
 
 /* ---------- Learning Mode: list/chapter picker ---------- */
 function chaptersForList(tag){
-  const list = BUILTIN_LISTS[tag] || [];
+  const list = getAllDecks()[tag] || [];
   const chapters = new Set();
   list.forEach(([, , , , , chapter]) => { if (chapter) chapters.add(chapter); });
   return [...chapters].sort((a, b) => a - b);
 }
 function chapterTaggedListTags(){
-  return Object.keys(BUILTIN_LISTS).filter(t => chaptersForList(t).length > 0);
+  return Object.keys(getAllDecks()).filter(t => chaptersForList(t).length > 0);
 }
 const CHAPTER_DECK_ORDER = ['ES1', 'ES2', 'HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6'];
+function getChapterDeckOrder(){
+  const extras = Object.keys(privateDecks).filter((t) => !CHAPTER_DECK_ORDER.includes(t)).sort();
+  return [...CHAPTER_DECK_ORDER, ...extras];
+}
 function effectiveLearningChapters(){
   const units = getDeckUnits(combinedPool(), learningList || 'ES1');
   if (units.length === 0) return new Set();
@@ -975,7 +1021,7 @@ function renderLearningHome(){
   const allPool = combinedPool();
   const listRow = document.getElementById('learningListRow');
   listRow.innerHTML = '';
-  CHAPTER_DECK_ORDER.forEach((t) => {
+  getChapterDeckOrder().forEach((t) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     const selected = learningList === t;
@@ -1590,6 +1636,8 @@ function buildBackupPayload(){
     notesMap,
     knownComponents: manualKnownComponents,
     savedArticles,
+    privateDecks,
+    deletedPrivateDecks,
     settings: prefs.toBackupSettings(),
   });
 }
@@ -1605,6 +1653,8 @@ function applyBackupPayload(data){
   notesMap = isPlainObject(data.notesMap) ? data.notesMap : {};
   manualKnownComponents = Array.isArray(data.knownComponents) ? data.knownComponents : [];
   savedArticles = Array.isArray(data.savedArticles) ? data.savedArticles : [];
+  if (isPlainObject(data.privateDecks)) privateDecks = data.privateDecks;
+  if (isPlainObject(data.deletedPrivateDecks)) deletedPrivateDecks = data.deletedPrivateDecks;
   saveWords();
   saveStats();
   saveSrs();
@@ -1614,6 +1664,8 @@ function applyBackupPayload(data){
   saveNotesMap();
   saveKnownComponents();
   saveSavedArticles();
+  savePrivateDecks();
+  renderPrivateDecksUI();
   prefs.applyBackupSettings(data.settings);
   clearRoundState();
   saveSession();
@@ -1697,7 +1749,7 @@ const exampleFinder = createExampleFinder({
   getSavedArticles: () => savedArticles,
 });
 const quizCtrl = createQuizController({
-  getBuiltinLists: () => BUILTIN_LISTS,
+  getBuiltinLists: getAllDecks,
   getActiveTags: () => activeTags,
   getCombinedPool: combinedPool,
   getFilteredPool: filteredPool,
@@ -1792,7 +1844,7 @@ const decksCtrl = createDecksController({
   pageSize: WORD_LIST_PAGE_SIZE,
   topics: TOPICS,
   posList: POS_LIST,
-  getBuiltinLists: () => BUILTIN_LISTS,
+  getBuiltinLists: getAllDecks,
   getBasePool: basePool,
   getCombinedPool: combinedPool,
   getCustomWords: () => words,
@@ -1899,10 +1951,15 @@ function renderCloudSyncUI(info){
   signedOutBox.classList.toggle('hidden', signedIn);
   signedInBox.classList.toggle('hidden', !signedIn);
 
+  const isAdmin = signedIn && isAdminUid(info.user && info.user.uid);
+  const privBox = document.getElementById('privateDecksBox');
+  if (privBox) privBox.classList.toggle('hidden', !isAdmin);
+
   if (signedIn) {
     document.getElementById('cloudUserName').textContent = info.user.displayName || 'Google Account';
     document.getElementById('cloudUserEmail').textContent = info.user.email || '';
     if (syncNowBtn) syncNowBtn.disabled = info.state === 'syncing';
+    if (!isAdmin) clearLocalPrivateDecksOnSignOut();
   }
   if (signInBtn) {
     signInBtn.disabled = !info.configured || info.state === 'connecting';
@@ -1946,6 +2003,8 @@ function applyCloudMergedPayload(data){
     notesMap = isPlainObject(data.notesMap) ? data.notesMap : {};
     manualKnownComponents = Array.isArray(data.knownComponents) ? data.knownComponents : [];
     savedArticles = Array.isArray(data.savedArticles) ? data.savedArticles : [];
+    privateDecks = isPlainObject(data.privateDecks) ? data.privateDecks : {};
+    deletedPrivateDecks = isPlainObject(data.deletedPrivateDecks) ? data.deletedPrivateDecks : {};
     saveWords();
     saveStats();
     saveSrs();
@@ -1955,6 +2014,8 @@ function applyCloudMergedPayload(data){
     saveNotesMap();
     saveKnownComponents();
     saveSavedArticles();
+    savePrivateDecks();
+    renderPrivateDecksUI();
     if (isPlainObject(data.settings)) prefs.applyBackupSettings(data.settings);
     migrateRenamedKeys();
     decksCtrl.renderList();
@@ -1977,9 +2038,118 @@ cloudSync = createCloudSyncController({
   onStatusChange: renderCloudSyncUI,
 });
 
+function renderPrivateDecksUI(){
+  const listEl = document.getElementById('privateDecksList');
+  if (!listEl) return;
+  const entries = Object.values(privateDecks).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  if (entries.length === 0) {
+    listEl.innerHTML = '<p class="private-decks-empty">No private decks yet. Import a JSON or CSV/TSV word list (e.g. SuperChinese) to sync it to your account.</p>';
+    return;
+  }
+  listEl.innerHTML = '';
+  entries.forEach((deck) => {
+    const chSet = new Set(deck.items.map((it) => it.chapter).filter(Boolean));
+    const meta = `${deck.items.length} words${chSet.size ? ` · ${chSet.size} ch.` : ''}`;
+    const row = document.createElement('div');
+    row.className = 'private-deck-row';
+    row.innerHTML = `
+      <div class="private-deck-info">
+        <span class="private-deck-tag">${escapeHTML(deck.id)}</span>
+        <span class="private-deck-meta">${escapeHTML(meta)}</span>
+      </div>
+      <button type="button" class="private-deck-del" aria-label="Delete ${escapeHTML(deck.id)}">✕</button>
+    `;
+    row.querySelector('.private-deck-del').onclick = () => {
+      if (!confirm(`Delete private deck "${deck.id}" from your account?`)) return;
+      delete privateDecks[deck.id];
+      deletedPrivateDecks[deck.id] = Date.now();
+      activeTags.delete(deck.id);
+      if (learningList === deck.id) learningList = 'ES1';
+      savePrivateDecks();
+      renderPrivateDecksUI();
+      decksCtrl.renderList();
+      decksCtrl.renderListFilterOptions();
+      renderTagOptions();
+      renderRoundSizeOptions();
+      updateHomePoolCount();
+      if (screen === 'learningHome') renderLearningHome();
+    };
+    listEl.appendChild(row);
+  });
+}
+
+function clearLocalPrivateDecksOnSignOut(){
+  if (Object.keys(privateDecks).length === 0 && Object.keys(deletedPrivateDecks).length === 0) return;
+  Object.keys(privateDecks).forEach((id) => activeTags.delete(id));
+  if (privateDecks[learningList]) learningList = 'ES1';
+  privateDecks = {};
+  deletedPrivateDecks = {};
+  invalidateBasePool();
+  try {
+    localStorage.removeItem(PRIVATE_DECKS_KEY);
+    localStorage.removeItem(DELETED_PRIVATE_DECKS_KEY);
+  } catch (e) {}
+  renderPrivateDecksUI();
+  decksCtrl.renderList();
+  decksCtrl.renderListFilterOptions();
+  renderTagOptions();
+  renderRoundSizeOptions();
+  updateHomePoolCount();
+  if (screen === 'learningHome') renderLearningHome();
+}
+
+document.getElementById('importPrivateDeckBtn').onclick = () => {
+  document.getElementById('importPrivateDeckInput').click();
+};
+document.getElementById('importPrivateDeckInput').onchange = async (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const vocabObj = typeof VOCAB !== 'undefined' ? VOCAB : {};
+    const parsedDecks = parsePrivateDeckFile(text, file.name, vocabObj);
+    let totalWords = 0;
+    parsedDecks.forEach((d) => {
+      privateDecks[d.id] = d;
+      delete deletedPrivateDecks[d.id];
+      totalWords += d.items.length;
+    });
+    savePrivateDecks();
+    renderPrivateDecksUI();
+    decksCtrl.renderList();
+    decksCtrl.renderListFilterOptions();
+    renderTagOptions();
+    renderRoundSizeOptions();
+    updateHomePoolCount();
+    if (screen === 'learningHome') renderLearningHome();
+    alert(`Imported ${parsedDecks.map((d) => d.id).join(', ')} (${totalWords} words).\nSyncing to your private Firebase account automatically.`);
+  } catch (err) {
+    alert(`Could not import deck: ${(err && err.message) || err}`);
+  }
+};
+document.getElementById('privateDeckTemplateBtn').onclick = () => {
+  const sample = [
+    'deck,hanzi,pinyin,meaning,chapter',
+    'SC1,你好,nǐ hǎo,hello,1',
+    'SC1,爸爸,bàba,dad,2',
+    'SC1,谢谢,xièxie,thank you,2',
+  ].join('\n');
+  const blob = new Blob([sample], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'hanzifox-private-deck-template.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 document.getElementById('cloudSignInGoogleBtn').onclick = () => cloudSync.signInWithGoogle();
 document.getElementById('cloudSyncNowBtn').onclick = () => cloudSync.syncNow({ forcePull: true });
-document.getElementById('cloudSignOutBtn').onclick = () => cloudSync.signOutUser();
+document.getElementById('cloudSignOutBtn').onclick = async () => {
+  await cloudSync.signOutUser();
+  clearLocalPrivateDecksOnSignOut();
+};
 document.getElementById('cloudDeleteBtn').onclick = () => {
   const ok = confirm(
     'Delete your cloud sync data and Firebase account?\n\n'
@@ -2000,6 +2170,7 @@ loadStats();
 loadSrs();
 loadActivity();
 loadExtraLearningData();
+renderPrivateDecksUI();
 loadChapterProgress();
 activeTags = new Set(['HSK1']); // default to HSK1 so Play is 1-tap ready like AI Studio
 loadSession(); // may override score/total/activeTags/roundSize/roundKeys with a resumed session
