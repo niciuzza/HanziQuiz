@@ -1,5 +1,5 @@
 import { detone, spacedPinyin } from './js/pinyin.js';
-import { SRS_LEVELS, srsBadgeHTML, computeNextSrs, isSrsDue, formatSrsDue } from './js/srs.js';
+import { computeNextSrs, isSrsDue } from './js/srs.js';
 import {
   escapeHTML, statKey, pickRandom, rollRoundKeys,
   RENAMED_STAT_KEYS, migrateStatsAndSrs,
@@ -8,13 +8,9 @@ import {
   isPlainObject, buildBackupPayload as createBackupPayload,
   validateBackupPayload, normalizeImportedWords,
 } from './js/backup.js';
-import { formatDateKey, computeCheckinStats, buildHeatmapWeeks } from './js/activity.js';
+import { formatDateKey, computeCheckinStats } from './js/activity.js';
 import {
-  renderStrokeAnimation, setStrokeAnimSpeed,
-} from './js/writing.js';
-import {
-  componentGloss, componentPinyin,
-  hasComponentFamily, wordsWithComponent,
+  hasComponentFamily,
   buildCharBreakdownElement, buildComponentUsageElement,
 } from './js/composition.js';
 import { createPrefsController } from './js/prefs.js';
@@ -31,7 +27,9 @@ import { createCharGridController } from './js/char-grid-ui.js';
 import { createReaderController } from './js/reader-ui.js';
 import { createQuizController } from './js/quiz-ui.js';
 import { createFlashcardsController } from './js/flashcards-ui.js';
-import { getDisplayMeaning, getThaiMeaning } from './js/i18n-th.js';
+import { createProgressController } from './js/progress-ui.js';
+import { createDecksController } from './js/decks-ui.js';
+import { getDisplayMeaning } from './js/i18n-th.js';
 import { replayAnim, bindInteractiveFoxes } from './js/motion.js';
 import { createCloudSyncController } from './js/cloud-sync.js';
 
@@ -127,26 +125,13 @@ let score = 0, total = 0;
 let activeTags = new Set();
 let activeTopics = new Set(); // Home's optional topic filter — union within topics, intersected with activeTags
 let detailWord = null; // word shown on the Word Detail screen
-let listSearch = '';
-let listFilterTags = new Set();
-let listFilterTopics = new Set(); // Word Decks' own topic filter — independent of Home's activeTopics
-let overlapOnly = false;
-let chapterTaggedOnly = false;
-let notesOnly = false;
-let learningOnly = false;
 const WORD_LIST_PAGE_SIZE = 100;
-let wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-let searchDebounceTimer = null;
 let roundSize = 10; // 5|10|20|50|'all' — how many unique words make up the current round
 let quizMode = 'reading'; // 'reading' | 'listening'
 let roundKeys = null; // array of statKeys in the current round, or null if not yet rolled
 let roundDoneKeys = new Set(); // statKeys answered correctly in the current round (separate from lifetime statsMap)
 let roundMissedKeys = new Set(); // statKeys missed ("wrong" or "don't know") in the current round
 const ROUND_SIZES = [5, 10, 20, 50];
-let activeProgressView = 'grid'; // 'grid' | 'overview'
-let activeProgressTab = 'learning'; // 'learning' | 'mastered' | 'flashcard' | 'writing' | 'wrong' | 'dontknow'
-let progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
-let progressTags = new Set(); // My Progress's list filter; empty means "all lists"
 let statusMap = {}; // key (c::m) -> 'new' | 'learning' | 'known'
 let notesMap = {}; // key (c::m) -> personal memory note (mnemonic)
 let manualKnownComponents = []; // array of component characters manually marked known
@@ -159,7 +144,6 @@ let screenBeforeSettings = 'home';
 // last two screens forever instead of unwinding to where the detour started.
 let charNavStack = [];
 let familyComponent = null; // the component whose family the Component screen is showing
-let familyTags = new Set(); // that screen's own list filter; empty means every list
 
 /* ---------- Learning Mode: chapter-by-chapter flashcard review (separate from the quiz) ---------- */
 let learningList = 'ES1'; // built-in list tag currently picked (ES1 default for Chapter Roadmap)
@@ -172,8 +156,6 @@ let activityMap = {}; // { "YYYY-MM-DD": count } — daily study actions for My 
 // topic/POS taxonomy for distractor grouping — kept at top level of script.js (tools/apply-topics.js reads this line)
 const TOPICS = ['Greetings & Phrases', 'Family & People', 'Food & Drink', 'Colors', 'Numbers & Quantities', 'Time & Calendar', 'Travel & Transport', 'Places', 'Body & Health', 'Clothing & Appearance', 'School & Study', 'Work & Money', 'Nature & Weather', 'Household Objects', 'Emotions & Personality', 'Other'];
 const POS_LIST = ['Noun', 'Verb', 'Adjective', 'Pronoun', 'Number/Measure word', 'Time word', 'Function word'];
-let newWordTopic = '';
-let newWordPos = '';
 
 /* ---------- stats (per-word progress, keyed by character+meaning) ---------- */
 function getStats(c, m){
@@ -548,8 +530,8 @@ function loadWords(){
   }
   words.forEach(w => { if (!w.tags) w.tags = [w.tag || 'untagged']; });
   invalidateBasePool();
-  renderList();
-  renderListFilterOptions();
+  decksCtrl.renderList();
+  decksCtrl.renderListFilterOptions();
   renderTagOptions();
   renderRoundSizeOptions();
 }
@@ -869,22 +851,6 @@ document.getElementById('topicSelect').onchange = (e) => {
   updateHomePoolCount();
 };
 
-function renderDeckTopicFilter(){
-  renderTopicChipFilter('deckTopicChips', 'deckTopicSelect', listFilterTopics, () => {
-    wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-    renderDeckTopicFilter();
-    renderList();
-  });
-}
-document.getElementById('deckTopicSelect').onchange = (e) => {
-  const t = e.target.value;
-  if (!t) return;
-  listFilterTopics.add(t);
-  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-  renderDeckTopicFilter();
-  renderList();
-};
-
 /* ---------- Learning Mode: list/chapter picker ---------- */
 function chaptersForList(tag){
   const list = BUILTIN_LISTS[tag] || [];
@@ -1080,103 +1046,7 @@ document.getElementById('learningQuizBtn').onclick = () => startPracticeRound(le
 document.getElementById('learningReviewDueBtn').onclick = () => flashcardsCtrl.start(studiedPoolForList(learningList).filter(isDue), { from: 'learningHome', mode: 'char' });
 document.getElementById('learningWritingBtn').onclick = () => flashcardsCtrl.start(undefined, { from: 'learningHome', mode: 'writing' });
 
-/* ---------- word list (Settings: your own custom words) ---------- */
-// if 2+ built-in list tags (HSK1/HSK2/ES1) are selected in the filter row, "overlap" means
-// present in every one of those selected lists; otherwise it falls back to present in any 2+
-// of all built-in lists
-function isOverlap(w){
-  const selected = [...listFilterTags].filter(t => BUILTIN_LISTS[t]);
-  if (selected.length >= 2) return selected.every(t => w.tags.includes(t));
-  return Object.keys(BUILTIN_LISTS).filter(t => w.tags.includes(t)).length >= 2;
-}
-function countOverlaps(){
-  return basePool().filter(isOverlap).length;
-}
-function countChapterTagged(){
-  return basePool().filter(w => Object.keys(w.chapters).length > 0).length;
-}
-
-function renderListFilterOptions(){
-  const tags = sortListTags(new Set(basePool().flatMap(w => w.tags)));
-  const filterRow = document.getElementById('listFilterRow');
-  filterRow.innerHTML = '';
-  // drop selected tags that no longer exist (e.g. after deleting the last custom word with that tag)
-  listFilterTags.forEach(t => { if (!tags.includes(t)) listFilterTags.delete(t); });
-  tags.forEach(t => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = t;
-    const cls = tagClass(t);
-    if (cls === 'custom-tag') btn.style.setProperty('--tag-hue', tagHue(t));
-    const refresh = () => {
-      btn.className = listFilterTags.has(t) ? `active ${cls}` : '';
-    };
-    btn.onclick = () => {
-      if (listFilterTags.has(t)) listFilterTags.delete(t); else listFilterTags.add(t);
-      wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-      refresh();
-      renderList();
-    };
-    refresh();
-    filterRow.appendChild(btn);
-  });
-}
-
-function renderList(){
-  const allCombined = combinedPool();
-  document.getElementById('overlapCount').textContent = `(${countOverlaps()})`;
-  document.getElementById('chapterTaggedCount').textContent = `(${countChapterTagged()})`;
-  document.getElementById('notesCount').textContent = `(${Object.keys(notesMap).length})`;
-  document.getElementById('learningFilterCount').textContent = `(${allCombined.filter((w) => deriveWordStatus(w, statusMap) === 'learning').length})`;
-  const query = listSearch.trim();
-  const hasQuery = query.length > 0;
-  const hasFilter = listFilterTags.size > 0 || listFilterTopics.size > 0;
-  const expanded = hasQuery || hasFilter || overlapOnly || chapterTaggedOnly || notesOnly || learningOnly;
-  const q = detone(query); // lowercases + strips tone marks; a no-op for Chinese characters
-  const source = expanded
-    ? allCombined
-    : words.map(w => { const s = getStats(w.c, w.m); return { c: w.c, p: w.p, m: w.m, tags: w.tags, topic: w.topic, pos: w.pos, pDetoned: detone(w.p), mLower: w.m.toLowerCase(), correct: s.correct, wrong: s.wrong, dontknow: s.dontknow, writeCorrect: s.writeCorrect, writeWrong: s.writeWrong, srs: getSrs(w.c, w.m) }; });
-  const filtered = source.filter(w => {
-    const k = statKey(w.c, w.m);
-    if (overlapOnly && !isOverlap(w)) return false;
-    if (chapterTaggedOnly && Object.keys(w.chapters || {}).length === 0) return false;
-    if (notesOnly && !notesMap[k]) return false;
-    if (learningOnly && deriveWordStatus(w, statusMap) !== 'learning') return false;
-    if (listFilterTags.size && !w.tags.some(t => listFilterTags.has(t))) return false;
-    if (listFilterTopics.size && !(w.topic && listFilterTopics.has(w.topic))) return false;
-    if (!hasQuery) return true;
-    const noteText = (notesMap[k] || '').toLowerCase();
-    const thText = (getThaiMeaning(w) || '').toLowerCase();
-    return w.c.includes(query) || (w.pDetoned || detone(w.p)).includes(q) || (w.mLower || w.m.toLowerCase()).includes(q) || thText.includes(query.toLowerCase()) || noteText.includes(query.toLowerCase());
-  });
-  document.getElementById('countLabel').textContent = expanded
-    ? `${filtered.length} match${filtered.length === 1 ? '' : 'es'} across all lists`
-    : `${filtered.length} of ${words.length} ${words.length === 1 ? 'word' : 'words'} shown`;
-  const box = document.getElementById('wordList');
-  const grid = document.getElementById('wordGrid');
-  const view = prefs.state.wordListView;
-  box.classList.toggle('hidden', view !== 'list');
-  grid.classList.toggle('hidden', view !== 'grid');
-  document.getElementById('wordViewListBtn').classList.toggle('active', view === 'list');
-  document.getElementById('wordViewGridBtn').classList.toggle('active', view === 'grid');
-  const emptyState = !expanded && words.length === 0
-    ? '<div class="empty-fox-state"><img src="icons/fox/fox-think.png" alt="" aria-hidden="true"><p>No custom words yet — tap <b>+ Add word</b> above, or pick a filter to browse built-in lists.</p></div>'
-    : filtered.length === 0
-    ? '<div class="empty-fox-state"><img src="icons/fox/fox-think.png" alt="" aria-hidden="true"><p>No words match your search or filter.</p></div>'
-    : null;
-  const orderedFiltered = sortWordsByPinyin(filtered);
-  if (view === 'grid') {
-    renderWordGrid(grid, orderedFiltered, emptyState, undefined, wordListRenderLimit, () => {
-      wordListRenderLimit += WORD_LIST_PAGE_SIZE;
-      renderList();
-    });
-  } else {
-    renderWordListRows(box, orderedFiltered, emptyState, wordListRenderLimit, () => {
-      wordListRenderLimit += WORD_LIST_PAGE_SIZE;
-      renderList();
-    });
-  }
-}
+/* ---------- shared word list/grid helpers (Decks, Add Word & Word Detail UI live in js/decks-ui.js) ---------- */
 // makes clickable div rows/cells accessible to keyboard navigation without intercepting inner buttons
 function bindRowActivation(el, onActivate){
   el.setAttribute('role', 'button');
@@ -1195,67 +1065,6 @@ function sortWordsByPinyin(list){
     (a.pDetoned || detone(a.p)).localeCompare(b.pDetoned || detone(b.p))
     || a.c.localeCompare(b.c)
   );
-}
-function renderWordListRows(box, filtered, emptyState, limit, onShowMore){
-  box.innerHTML = '';
-  if (emptyState) { box.innerHTML = emptyState; return; }
-  const customIdxByKey = new Map(words.map((w2, i) => [statKey(w2.c, w2.m), i]));
-  const ordered = filtered;
-  const visible = limit && ordered.length > limit ? ordered.slice(0, limit) : ordered;
-  const frag = document.createDocumentFragment();
-  visible.forEach(w => {
-    const idx = customIdxByKey.has(statKey(w.c, w.m)) ? customIdxByKey.get(statKey(w.c, w.m)) : -1;
-    const badges = w.tags.map(badgeHTML).join('');
-    const seen = w.correct + w.wrong;
-    const acc = seen > 0 ? Math.round(100 * w.correct / seen) : null;
-    const pTag = primaryTag(w.tags);
-    const pCls = pTag ? tagClass(pTag) : 'other';
-    const tileStyle = pCls === 'custom-tag' ? ` style="--tag-hue:${tagHue(pTag)}"` : '';
-    const wKey = statKey(w.c, w.m);
-    const wStatus = deriveWordStatus(w, statusMap);
-    const statusChip = wStatus === 'known' ? '<span class="status-chip-mini is-known">Known</span>'
-      : wStatus === 'learning' ? '<span class="status-chip-mini is-learning">Learning</span>' : '';
-    const noteLine = notesMap[wKey] ? `<div class="wc-note-preview">📝 ${escapeHTML(notesMap[wKey])}</div>` : '';
-    const row = document.createElement('div');
-    row.className = 'word-card-row';
-    row.innerHTML = `
-      <div class="word-tile ${pCls}"${tileStyle}>${escapeHTML(w.c)}</div>
-      <div class="word-card-body">
-        <div class="word-card-line">${escapeHTML(spacedPinyin(w.p))} · <span class="wc-meaning">${escapeHTML(displayMeaning(w))}</span></div>
-        <div class="word-card-tags">${badges}${statusChip}<span class="wc-acc">${acc !== null ? acc + '%' : 'new'}</span></div>
-        ${noteLine}
-      </div>
-      <div class="word-card-actions">
-        <button type="button" class="row-mini-btn row-stroke-btn" aria-label="View stroke order and details">🖌️</button>
-        <button type="button" class="row-mini-btn row-speak-btn" aria-label="Play audio">🔊</button>
-        ${idx !== -1 ? `<button type="button" class="del-btn" data-idx="${idx}" aria-label="Delete">✕</button>` : ''}
-      </div>
-    `;
-    row.querySelector('.row-stroke-btn').onclick = (e) => { e.stopPropagation(); showWordDetail(w); };
-    row.querySelector('.row-speak-btn').onclick = (e) => { e.stopPropagation(); speak(w.c); };
-    bindRowActivation(row, () => showWordDetail(w));
-    frag.appendChild(row);
-  });
-  if (limit && ordered.length > limit && onShowMore) {
-    const moreBtn = document.createElement('button');
-    moreBtn.type = 'button';
-    moreBtn.className = 'outline-btn show-more-btn';
-    moreBtn.textContent = `Show more (${visible.length} of ${ordered.length})`;
-    moreBtn.onclick = onShowMore;
-    frag.appendChild(moreBtn);
-  }
-  box.appendChild(frag);
-  box.querySelectorAll('.del-btn').forEach(b => {
-    b.onclick = (e) => {
-      e.stopPropagation();
-      words.splice(parseInt(b.dataset.idx), 1);
-      saveWords();
-      renderList();
-      renderListFilterOptions();
-      renderTagOptions();
-      renderRoundSizeOptions();
-    };
-  });
 }
 // dense vocabulary-table style view (like a printed HSK word list): pinyin over hanzi, no
 // meaning shown — preserves the exact same order as the companion list view
@@ -1347,188 +1156,6 @@ function renderTagFilterRow(containerId, selectedTags, onChange, tagsOverride){
     row.appendChild(btn);
   });
 }
-// shared by each dedicated progress list screen — progressTags itself stays one global
-// selection (not per-screen), only the control to change it moved off the My Progress hub
-function renderProgressFilterRow(containerId, onChange, tagsOverride){
-  renderTagFilterRow(containerId, progressTags, onChange, tagsOverride);
-}
-
-function progressPool(){
-  return combinedPool().filter(w => progressTags.size === 0 || w.tags.some(t => progressTags.has(t)));
-}
-
-// My Progress: Character Grid & Reading Coverage + Stats, 52-week Check-in Heatmap & 6 Unified Tabs
-function renderProgress(){
-  const pool = progressPool();
-  const knownCount = pool.filter(w => deriveWordStatus(w, statusMap) === 'known').length;
-  const learningCount = pool.filter(w => deriveWordStatus(w, statusMap) === 'learning').length;
-  document.getElementById('progressLearningCount').textContent = learningCount;
-  document.getElementById('progressWrongCount').textContent = pool.filter(w => w.wrong > 0).length;
-  document.getElementById('progressDontKnowCount').textContent = pool.filter(w => w.dontknow > 0).length;
-  document.getElementById('progressMasteredCount').textContent = knownCount;
-  document.getElementById('progressFlashcardCount').textContent = flashcardStudiedPool().length;
-  document.getElementById('progressWritingCount').textContent = writingPracticePool().length;
-  document.getElementById('resetProgressBtn').textContent = progressTags.size === 0
-    ? 'Reset quiz & writing'
-    : `Reset (${[...progressTags].join(', ')})`;
-
-  const todayCount = Number(activityMap[todayDateKey()]) || 0;
-  document.getElementById('progressBannerStat').textContent = `🏆 ${knownCount} Known · 🌱 ${learningCount} Learning`;
-  document.getElementById('progressBannerTitle').textContent = todayCount > 0 ? 'Keep going! ✨' : 'Ready to study?';
-
-  document.querySelectorAll('#progressViewSwitch [data-pview]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.pview === activeProgressView);
-  });
-  document.getElementById('progressGridView').classList.toggle('hidden', activeProgressView !== 'grid');
-  document.getElementById('progressOverviewView').classList.toggle('hidden', activeProgressView !== 'overview');
-
-  if (activeProgressView === 'grid') {
-    charGridCtrl.render();
-  } else {
-    renderCheckinHeatmap();
-    renderWeeklyActivityChart();
-    renderProgressTab();
-  }
-}
-function renderCheckinHeatmap(){
-  const grid = document.getElementById('checkinHeatmapGrid');
-  const monthRow = document.getElementById('checkinMonthRow');
-  const detailEl = document.getElementById('checkinDetailText');
-  if (!grid || !monthRow) return;
-
-  const stats = computeCheckinStats(activityMap);
-  document.getElementById('checkinStreakPill').textContent = `🔥 ${stats.currentStreak} day streak`;
-  document.getElementById('checkinBestPill').textContent = `🏆 Best ${stats.bestStreak}`;
-  document.getElementById('checkinDaysPill').textContent = `📅 ${stats.totalDays} day${stats.totalDays === 1 ? '' : 's'}`;
-  if (detailEl) {
-    detailEl.textContent = stats.checkedInToday
-      ? `Today · ${stats.todayCount} review${stats.todayCount === 1 ? '' : 's'}`
-      : 'Not checked in today yet — play 1 word!';
-  }
-
-  const weeks = buildHeatmapWeeks(activityMap, 52);
-  monthRow.innerHTML = '';
-  grid.innerHTML = '';
-
-  const monthFrag = document.createDocumentFragment();
-  const gridFrag = document.createDocumentFragment();
-  let selectedCell = null;
-
-  weeks.forEach((week) => {
-    const mSlot = document.createElement('span');
-    mSlot.className = 'checkin-month-slot';
-    mSlot.textContent = week.monthLabel;
-    monthFrag.appendChild(mSlot);
-
-    const col = document.createElement('div');
-    col.className = 'checkin-week-col';
-    week.days.forEach((day) => {
-      const cell = document.createElement('button');
-      cell.type = 'button';
-      if (day.isFuture) {
-        cell.className = 'checkin-cell is-future';
-        cell.tabIndex = -1;
-        cell.setAttribute('aria-hidden', 'true');
-      } else {
-        const desc = `${day.label} · ${day.count} review${day.count === 1 ? '' : 's'}`;
-        cell.className = `checkin-cell level-${day.level}${day.isToday ? ' is-today' : ''}`;
-        cell.title = desc;
-        cell.setAttribute('aria-label', desc);
-        cell.onclick = () => {
-          if (selectedCell) selectedCell.classList.remove('is-selected');
-          selectedCell = cell;
-          cell.classList.add('is-selected');
-          if (detailEl) detailEl.textContent = desc;
-        };
-      }
-      col.appendChild(cell);
-    });
-    gridFrag.appendChild(col);
-  });
-
-  monthRow.appendChild(monthFrag);
-  grid.appendChild(gridFrag);
-
-  const scrollEl = document.getElementById('checkinHeatmapScroll');
-  if (scrollEl && typeof scrollEl.scrollWidth === 'number') {
-    scrollEl.scrollLeft = scrollEl.scrollWidth;
-  }
-}
-function renderWeeklyActivityChart(){
-  const chart = document.getElementById('weeklyActivityChart');
-  const totalEl = document.getElementById('weeklyActivityTotal');
-  if (!chart || !totalEl) return;
-
-  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const DAILY_GOAL = prefs.state.dailyGoal;
-  const MAX_BAR_PX = 62;
-  const now = new Date();
-  const days = [];
-  let weekSum = 0;
-  for (let offset = 6; offset >= 0; offset--) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-    const key = todayDateKey(d);
-    const count = Number(activityMap[key]) || 0;
-    weekSum += count;
-    days.push({ key, label: DAY_NAMES[d.getDay()], count, isToday: offset === 0 });
-  }
-
-  totalEl.textContent = `${weekSum} review${weekSum === 1 ? '' : 's'} this week`;
-  const maxVal = Math.max(DAILY_GOAL, ...days.map((d) => d.count));
-  const goalBottomPx = 22 + Math.round((DAILY_GOAL / maxVal) * MAX_BAR_PX);
-
-  chart.innerHTML = `<div class="weekly-goal-line" style="bottom:${goalBottomPx}px"><span class="weekly-goal-label">Daily Goal (${DAILY_GOAL})</span></div>`
-    + days.map((d) => {
-      const h = d.count > 0 ? Math.max(8, Math.round((d.count / maxVal) * MAX_BAR_PX)) : 6;
-      const barCls = `weekly-bar${d.count > 0 ? ' has-activity' : ''}${d.isToday ? ' is-today' : ''}`;
-      const lblCls = `weekly-day-label${d.isToday ? ' is-today' : ''}`;
-      return `<div class="weekly-bar-col" title="${escapeHTML(d.label)}: ${d.count}">`
-        + `<span class="weekly-bar-count">${d.count > 0 ? d.count : ''}</span>`
-        + `<div class="${barCls}" style="height:${h}px"></div>`
-        + `<span class="${lblCls}">${escapeHTML(d.label)}</span>`
-        + `</div>`;
-    }).join('');
-}
-
-// shared sort control for each dedicated progress screen — one mode applies across all three,
-// same as progressTags. 'list' groups by primary list (HSK1..HSK5, ES1, then custom tags),
-// falling back to `field` (wrong/dontknow/correct count) as a tiebreaker within the same list;
-// 'percent' sorts by accuracy ascending (worst first — the words most worth reviewing).
-let progressSortMode = 'list';
-const LIST_SORT_ORDER = ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6', 'ES1', 'ES2'];
-function listSortIndex(tags){
-  const idx = LIST_SORT_ORDER.indexOf(primaryTag(tags));
-  return idx === -1 ? LIST_SORT_ORDER.length : idx;
-}
-// percentFields lets the writing-practice screen sort "By %" using writeCorrect/writeWrong
-// instead of the quiz correct/wrong fields — defaults to quiz fields for the other 3 screens
-function sortProgressWords(words, field, percentFields){
-  const [okField, badField] = percentFields || ['correct', 'wrong'];
-  const sorted = [...words];
-  if (progressSortMode === 'percent') {
-    sorted.sort((a, b) => {
-      const seenA = a[okField] + a[badField], seenB = b[okField] + b[badField];
-      const accA = seenA > 0 ? a[okField] / seenA : -1;
-      const accB = seenB > 0 ? b[okField] / seenB : -1;
-      return accA - accB;
-    });
-  } else {
-    sorted.sort((a, b) => listSortIndex(a.tags) - listSortIndex(b.tags) || b[field] - a[field]);
-  }
-  return sorted;
-}
-function renderProgressSortRow(containerId, onChange){
-  const row = document.getElementById(containerId);
-  row.innerHTML = '';
-  [['list', 'By list'], ['percent', 'By %']].forEach(([mode, label]) => {
-    const btn = document.createElement('button');
-    btn.textContent = label;
-    const refresh = () => { btn.className = progressSortMode === mode ? 'active' : ''; };
-    btn.onclick = () => { progressSortMode = mode; refresh(); onChange(); };
-    refresh();
-    row.appendChild(btn);
-  });
-}
 
 // starts a fresh round scoped to exactly these words, regardless of which lists are currently
 // selected on Home — broadens activeTags to cover whatever lists these words actually belong to
@@ -1579,411 +1206,6 @@ function renderListOrGrid(words, emptyState, listBoxId, gridBoxId, fromScreen, b
     box.appendChild(frag);
   }
 }
-
-// words with at least one writing-mode rating — separate from progressPool()'s quiz-derived
-// stats (Wrong/DontKnow/Mastered), since writeCorrect/writeWrong track a different skill
-function writingPracticePool(){
-  return progressPool().filter(w => w.writeCorrect > 0 || w.writeWrong > 0);
-}
-function buildWritingProgressRow(w, onCleared){
-  const badges = w.tags.map(badgeHTML).join(' ');
-  const seen = w.writeCorrect + w.writeWrong;
-  const acc = seen > 0 ? Math.round(100 * w.writeCorrect / seen) : null;
-  const row = document.createElement('div');
-  row.className = 'word-row clickable';
-  row.innerHTML = `
-    <span class="char">${escapeHTML(w.c)}</span>
-    <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
-    <span class="meaning">${escapeHTML(displayMeaning(w))}</span>
-    <span class="row-meta">
-      <span class="tags">${badges}</span>
-      <span class="acc">${acc !== null ? acc + '%' : 'new'}</span>
-      <button class="del-btn" aria-label="Clear">✕</button>
-    </span>
-  `;
-  row.querySelector('.del-btn').onclick = (e) => {
-    e.stopPropagation();
-    clearWordWriting(w.c, w.m);
-    if (onCleared) onCleared();
-  };
-  bindRowActivation(row, () => showWordDetail(w, 'myProgress'));
-  return row;
-}
-
-/* ---------- component family: every word built from one component ---------- */
-function renderComponentFamily(){
-  const piece = familyComponent;
-  if (!piece) { charNavBack(); return; }
-  const gloss = componentGloss(piece);
-  const reading = componentPinyin(piece);
-  document.getElementById('componentChar').textContent = piece;
-  document.getElementById('componentPinyin').textContent = reading ? spacedPinyin(reading) : '';
-  document.getElementById('componentGloss').textContent = gloss || '—';
-  document.getElementById('componentSpeakBtn').onclick = () => speak(piece);
-  const compKnownBtn = document.getElementById('componentKnownBtn');
-  if (compKnownBtn) {
-    const knownSet = getKnownComponentSet();
-    const isManual = manualKnownComponents.includes(piece);
-    const isKnown = knownSet.has(piece);
-    compKnownBtn.classList.toggle('is-known', isKnown);
-    compKnownBtn.textContent = isManual
-      ? `✓ “${piece}” marked known`
-      : isKnown
-      ? `✓ “${piece}” known via words`
-      : `Mark “${piece}” known`;
-    compKnownBtn.onclick = () => {
-      toggleKnownComponent(piece);
-      renderComponentFamily();
-    };
-  }
-
-  const usage = document.getElementById('familyUsage');
-  usage.innerHTML = '';
-  const usageCard = buildComponentUsage(piece);
-  if (usageCard) usage.appendChild(usageCard);
-
-  renderTagFilterRow('familyFilterRow', familyTags, renderComponentFamily);
-  const pool = combinedPool().filter(w => familyTags.size === 0 || w.tags.some(t => familyTags.has(t)));
-  const family = sortWordsByPinyin(wordsWithComponent(piece, pool));
-  applyWordListView('familyList', 'familyGrid', 'familyViewListBtn', 'familyViewGridBtn');
-  const label = document.getElementById('familyCount');
-  label.textContent = family.length
-    ? `${family.length} word${family.length === 1 ? '' : 's'} using ${piece}`
-    : '';
-  const emptyState = family.length === 0
-    ? `<div class="empty-fox-state"><img src="icons/fox/fox-think.png" alt="" aria-hidden="true"><p>No words with ${escapeHTML(piece)} in the selected lists.</p></div>`
-    : null;
-  renderListOrGrid(family, emptyState, 'familyList', 'familyGrid', 'componentFamily',
-    w => buildWordRow(w, null, null, 'componentFamily'));
-}
-
-// this list filters by memory level (New/Learning/.../Expert) instead of by word list — the
-// other 3 lists' progressTags filter doesn't apply here
-let progressSrsLevels = new Set();
-function renderSrsLevelFilterRow(containerId, onChange){
-  const row = document.getElementById(containerId);
-  row.innerHTML = '';
-  SRS_LEVELS.forEach((lvl, i) => {
-    const btn = document.createElement('button');
-    btn.className = 'srs-filter-btn';
-    btn.innerHTML = `${lvl.icon}<span>${lvl.label}</span>`;
-    const refresh = () => { btn.classList.toggle('active', progressSrsLevels.has(i)); };
-    btn.onclick = () => {
-      if (progressSrsLevels.has(i)) progressSrsLevels.delete(i); else progressSrsLevels.add(i);
-      refresh();
-      onChange();
-    };
-    refresh();
-    row.appendChild(btn);
-  });
-}
-function flashcardStudiedPool(){
-  return combinedPool().filter(w => w.srs
-    && (progressSrsLevels.size === 0 || progressSrsLevels.has(w.srs.intervalIndex))
-    && (progressTags.size === 0 || w.tags.some(t => progressTags.has(t))));
-}
-
-function buildFlashcardProgressRow(w, onCleared){
-  const badges = w.tags.map(badgeHTML).join(' ');
-  const row = document.createElement('div');
-  row.className = 'word-row clickable';
-  row.innerHTML = `
-    <span class="char">${escapeHTML(w.c)}</span>
-    <span class="pinyin">${escapeHTML(spacedPinyin(w.p))}</span>
-    <span class="meaning">${escapeHTML(displayMeaning(w))}</span>
-    <span class="row-meta">
-      <span class="tags">${badges}</span>
-      ${srsBadgeHTML(w.srs.intervalIndex)}
-    </span>
-    <button class="del-btn" aria-label="Clear">✕</button>
-  `;
-  row.querySelector('.del-btn').onclick = () => {
-    clearWordSrs(w.c, w.m);
-    if (onCleared) onCleared();
-  };
-  bindRowActivation(row, () => showWordDetail(w, 'myProgress'));
-  return row;
-}
-
-// clears just one stat field across the filtered pool, leaving the other fields untouched —
-// unlike "Reset quiz & writing" on the hub, which wipes every field for those words
-function resetProgressField(field, label, onDone){
-  const scopeLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
-  const ok = confirm(`Clear "${label}" history for ${scopeLabel}? This can't be undone.`);
-  if (!ok) return;
-  progressPool().forEach(w => clearWordStat(w.c, w.m, field));
-  onDone();
-}
-
-// Unified 5-tab explorer inside My Progress: Mastered / Flashcards / Writing / Wrong / Don't know
-function renderProgressTab(){
-  document.querySelectorAll('#progressViewSwitch [data-pview]').forEach((btn) => {
-  btn.onclick = () => {
-    activeProgressView = btn.dataset.pview;
-    renderProgress();
-    const targetPanel = activeProgressView === 'grid'
-      ? document.getElementById('progressGridView')
-      : document.getElementById('progressOverviewView');
-    replayAnim(targetPanel, 'anim-tab-panel', 240);
-  };
-});
-document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
-    const active = btn.dataset.ptab === activeProgressTab;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-selected', String(active));
-  });
-
-  const isFc = activeProgressTab === 'flashcard';
-  renderProgressFilterRow('progressTabListFilterRow', () => {
-    progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
-    renderProgress();
-  }, isFc ? chapterTaggedListTags() : undefined);
-
-  const srsRow = document.getElementById('progressTabSrsFilterRow');
-  const sortRow = document.getElementById('progressTabSortRow');
-  srsRow.classList.toggle('hidden', !isFc);
-  sortRow.classList.toggle('hidden', isFc);
-  if (isFc) {
-    renderSrsLevelFilterRow('progressTabSrsFilterRow', () => {
-      progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
-      renderProgress();
-    });
-  } else {
-    renderProgressSortRow('progressTabSortRow', () => {
-      progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
-      renderProgressTab();
-    });
-  }
-
-  let items = [];
-  let emptyMsg = 'Nothing here yet.';
-  let buildRow = null;
-  let practiceLabel = '';
-  let onPractice = null;
-  let onReset = null;
-
-  if (activeProgressTab === 'learning') {
-    items = sortProgressWords(progressPool().filter(w => deriveWordStatus(w, statusMap) === 'learning'), 'wrong');
-    emptyMsg = 'No words in Learning yet — mark words in Character Grid or start a chapter!';
-    buildRow = w => buildWordRow(w, null, renderProgress, 'myProgress');
-    practiceLabel = `🗂️ Study learning (${items.length})`;
-    onPractice = () => flashcardsCtrl.start(items.slice(0, 30), { from: 'myProgress', mode: 'char' });
-    onReset = () => {
-      if (!confirm('Clear explicit "Learning" marks in the filtered lists?')) return;
-      items.forEach((w) => {
-        const k = statKey(w.c, w.m);
-        if (statusMap[k] === 'learning') delete statusMap[k];
-      });
-      saveStatusMap();
-      renderProgress();
-    };
-  } else if (activeProgressTab === 'mastered') {
-    items = sortProgressWords(progressPool().filter(w => deriveWordStatus(w, statusMap) === 'known'), 'correct');
-    emptyMsg = 'No known words yet — answer quiz questions or mark Known in Character Grid.';
-    buildRow = w => buildWordRow(w, 'correct', renderProgress, 'myProgress');
-    practiceLabel = `▶ Practice known (${items.length})`;
-    onPractice = () => startPracticeRound(items);
-    onReset = () => resetProgressField('correct', 'mastered', renderProgress);
-  } else if (activeProgressTab === 'flashcard') {
-    items = flashcardStudiedPool().sort((a, b) => a.srs.intervalIndex - b.srs.intervalIndex);
-    emptyMsg = 'No words studied in Flashcard mode yet.';
-    buildRow = w => buildFlashcardProgressRow(w, renderProgress);
-    practiceLabel = `▶ Review flashcards (${items.length})`;
-    onPractice = () => flashcardsCtrl.start(items, { from: 'myProgress', mode: 'char' });
-    onReset = () => {
-      const levelLabel = progressSrsLevels.size === 0 ? 'all levels' : [...progressSrsLevels].map(i => SRS_LEVELS[i].label).join(', ');
-      const listLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
-      if (!confirm(`Clear flashcard study progress for ${levelLabel} (${listLabel})? This can't be undone.`)) return;
-      flashcardStudiedPool().forEach(w => clearWordSrs(w.c, w.m));
-      renderProgress();
-    };
-  } else if (activeProgressTab === 'writing') {
-    items = sortProgressWords(writingPracticePool(), 'writeCorrect', ['writeCorrect', 'writeWrong']);
-    emptyMsg = 'No words practiced with Write mode yet.';
-    buildRow = w => buildWritingProgressRow(w, renderProgress);
-    practiceLabel = `▶ Practice writing (${items.length})`;
-    onPractice = () => flashcardsCtrl.start(items, { from: 'myProgress', mode: 'writing' });
-    onReset = () => {
-      const scopeLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
-      if (!confirm(`Clear writing-practice progress for ${scopeLabel}? This can't be undone.`)) return;
-      writingPracticePool().forEach(w => clearWordWriting(w.c, w.m));
-      renderProgress();
-    };
-  } else if (activeProgressTab === 'wrong') {
-    items = sortProgressWords(progressPool().filter(w => w.wrong > 0), 'wrong');
-    emptyMsg = 'No wrong answers yet — nice!';
-    buildRow = w => buildWordRow(w, 'wrong', renderProgress, 'myProgress');
-    practiceLabel = `▶ Practice wrong words (${items.length})`;
-    onPractice = () => startPracticeRound(items);
-    onReset = () => resetProgressField('wrong', 'gotten wrong', renderProgress);
-  } else {
-    items = sortProgressWords(progressPool().filter(w => w.dontknow > 0), 'dontknow');
-    emptyMsg = 'Nothing marked "I don\'t know" yet.';
-    buildRow = w => buildWordRow(w, 'dontknow', renderProgress, 'myProgress');
-    practiceLabel = `▶ Practice these words (${items.length})`;
-    onPractice = () => startPracticeRound(items);
-    onReset = () => resetProgressField('dontknow', "marked I don't know", renderProgress);
-  }
-
-  applyWordListView('progressTabList', 'progressTabGrid', 'progressTabViewListBtn', 'progressTabViewGridBtn');
-  const emptyState = items.length === 0
-    ? `<div class="empty-fox-state"><img src="icons/fox/fox-sleep.png" alt="" aria-hidden="true"><p>${escapeHTML(emptyMsg)}</p></div>`
-    : null;
-  renderListOrGrid(items, emptyState, 'progressTabList', 'progressTabGrid', 'myProgress', buildRow, progressTabRenderLimit, () => {
-    progressTabRenderLimit += WORD_LIST_PAGE_SIZE;
-    renderProgressTab();
-  });
-
-  const practiceBtn = document.getElementById('progressTabPracticeBtn');
-  practiceBtn.classList.toggle('hidden', items.length === 0);
-  practiceBtn.textContent = practiceLabel;
-  practiceBtn.onclick = onPractice;
-
-  const resetBtn = document.getElementById('progressTabResetBtn');
-  resetBtn.classList.toggle('hidden', items.length === 0);
-  resetBtn.onclick = onReset;
-}
-
-document.getElementById('resetProgressBtn').onclick = () => {
-  const scopeLabel = progressTags.size === 0 ? 'all lists' : [...progressTags].join(', ');
-  const ok = confirm(`Reset quiz progress for ${scopeLabel}? This clears correct/wrong/"don't know" history and writing-practice stats for those words. This can't be undone.`);
-  if (!ok) return;
-  progressPool().forEach(w => { delete statsMap[statKey(w.c, w.m)]; });
-  saveStats();
-  renderProgress();
-};
-
-document.getElementById('searchWord').oninput = (e) => {
-  listSearch = e.target.value;
-  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-  clearTimeout(searchDebounceTimer);
-  searchDebounceTimer = setTimeout(renderList, 150);
-};
-
-document.getElementById('overlapOnly').onchange = (e) => {
-  overlapOnly = e.target.checked;
-  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-  renderList();
-};
-
-document.getElementById('chapterTaggedOnly').onchange = (e) => {
-  chapterTaggedOnly = e.target.checked;
-  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-  renderList();
-};
-
-document.getElementById('notesOnly').onchange = (e) => {
-  notesOnly = e.target.checked;
-  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-  renderList();
-};
-
-document.getElementById('learningOnly').onchange = (e) => {
-  learningOnly = e.target.checked;
-  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-  renderList();
-};
-
-/* ---------- add word ---------- */
-function renderAddWordLevelOptions(){
-  const row = document.getElementById('addWordLevelRow');
-  row.innerHTML = '';
-  const current = document.getElementById('inTag').value.trim();
-  let prevTag = null;
-  // hardcoded rather than derived from BUILTIN_LISTS since this offers every built-in list as
-  // an Add Word destination regardless of whether the user has any words in it yet — add future
-  // lists (e.g. ES2/ES3) here too when they're added to data.js
-  ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6', 'ES1', 'ES2'].forEach(t => {
-    appendTagRowBreak(row, t, prevTag);
-    prevTag = t;
-    const btn = document.createElement('button');
-    btn.textContent = t;
-    const cls = tagClass(t);
-    btn.className = current === t ? `active ${cls}` : '';
-    btn.onclick = () => {
-      document.getElementById('inTag').value = t;
-      renderAddWordLevelOptions();
-    };
-    row.appendChild(btn);
-  });
-}
-document.getElementById('inTag').addEventListener('input', renderAddWordLevelOptions);
-
-// topic/POS are optional single-select fields — clicking the already-active chip
-// deselects it, unlike the required list-tag row above.
-function renderAddWordTopicOptions(){
-  const row = document.getElementById('addWordTopicRow');
-  row.innerHTML = '';
-  TOPICS.forEach(t => {
-    const btn = document.createElement('button');
-    btn.textContent = t;
-    btn.className = newWordTopic === t ? 'active' : '';
-    btn.onclick = () => {
-      newWordTopic = (newWordTopic === t ? '' : t);
-      renderAddWordTopicOptions();
-    };
-    row.appendChild(btn);
-  });
-}
-function renderAddWordPosOptions(){
-  const row = document.getElementById('addWordPosRow');
-  row.innerHTML = '';
-  POS_LIST.forEach(p => {
-    const btn = document.createElement('button');
-    btn.textContent = p;
-    btn.className = newWordPos === p ? 'active' : '';
-    btn.onclick = () => {
-      newWordPos = (newWordPos === p ? '' : p);
-      renderAddWordPosOptions();
-    };
-    row.appendChild(btn);
-  });
-}
-
-function resetAddWordForm(){
-  document.getElementById('inChar').value = '';
-  document.getElementById('inPinyin').value = '';
-  document.getElementById('inMeaning').value = '';
-  document.getElementById('inTag').value = '';
-  document.getElementById('addMsg').textContent = '';
-  newWordTopic = '';
-  newWordPos = '';
-  renderAddWordLevelOptions();
-  renderAddWordTopicOptions();
-  renderAddWordPosOptions();
-}
-
-document.getElementById('addBtn').onclick = () => {
-  const c = document.getElementById('inChar').value.trim();
-  const p = document.getElementById('inPinyin').value.trim();
-  const m = document.getElementById('inMeaning').value.trim();
-  const tag = document.getElementById('inTag').value.trim() || 'untagged';
-  const msg = document.getElementById('addMsg');
-  if (!c || !p || !m) {
-    msg.textContent = 'Fill in all fields first.';
-    return;
-  }
-  const existing = words.find(w => w.c === c && w.m === m);
-  if (existing) {
-    if (!existing.tags.includes(tag)) existing.tags.push(tag);
-    if (newWordTopic) existing.topic = newWordTopic;
-    if (newWordPos) existing.pos = newWordPos;
-  } else {
-    words.push({ c, p, m, tags: [tag], topic: newWordTopic || undefined, pos: newWordPos || undefined });
-  }
-  saveWords();
-  resetAddWordForm();
-  renderList();
-  renderListFilterOptions();
-  renderTagOptions();
-  renderRoundSizeOptions();
-  showScreen('wordDecks');
-};
-
-document.getElementById('cancelAddWordBtn').onclick = () => {
-  resetAddWordForm();
-  showScreen('wordDecks');
-};
 
 /* ---------- Quiz & Home launcher controls (quiz UI lives in js/quiz-ui.js, flashcards in js/flashcards-ui.js) ---------- */
 document.getElementById('playAgainBtn').onclick = () => {
@@ -2123,11 +1345,11 @@ function showScreen(name, options = {}){
   if (name === 'quiz' && !options.preserveQuestion) quizCtrl.newQuestion();
   if (name === 'results') quizCtrl.renderResults();
   if (name === 'chapterProgress') renderChapterProgressScreen();
-  if (name === 'wordDecks') { renderListFilterOptions(); renderDeckTopicFilter(); renderList(); }
-  if (name === 'myProgress') renderProgress();
-  if (name === 'addWord') { renderAddWordLevelOptions(); renderAddWordTopicOptions(); renderAddWordPosOptions(); }
-  if (name === 'wordDetail') renderWordDetail();
-  if (name === 'componentFamily') renderComponentFamily();
+  if (name === 'wordDecks') { decksCtrl.renderListFilterOptions(); decksCtrl.renderDeckTopicFilter(); decksCtrl.renderList(); }
+  if (name === 'myProgress') progressCtrl.renderProgress();
+  if (name === 'addWord') decksCtrl.renderAddWord();
+  if (name === 'wordDetail') decksCtrl.renderWordDetail();
+  if (name === 'componentFamily') progressCtrl.renderComponentFamily();
 }
 
 // arriving from anywhere outside the Word Detail / Component pair starts a fresh trail
@@ -2157,120 +1379,6 @@ function charNavBack(){
 function openWordDetailFrom(w, fromScreen){
   if (fromScreen === 'componentFamily') pushWordDetail(w); else showWordDetail(w, fromScreen);
 }
-function renderWordDetail(){
-  const w = detailWord;
-  if (!w) { showScreen('wordDecks'); return; }
-  document.getElementById('detailChar').textContent = w.c;
-  document.getElementById('detailPinyin').textContent = spacedPinyin(w.p);
-  document.getElementById('detailMeaning').textContent = displayMeaning(w);
-  document.getElementById('detailListTags').innerHTML = w.tags.map(badgeHTML).join('');
-  document.getElementById('detailSpeakBtn').onclick = () => speak(w.c);
-  const tv = tintOf(primaryTag(w.tags));
-  document.getElementById('detailCard').style.background = `var(${tv.bg})`;
-
-  // the stroke animation is now the primary display, taking over the same tinted card the
-  // plain character used to own — tries automatically on every entry to this screen (no click
-  // needed), and only falls back to the plain character/pinyin/meaning if it can't load
-  // (offline, CDN down): the fallback elements stay populated above so they're ready instantly
-  // once onDone reports failure, no flash of empty content either way.
-  const detailCharEl = document.getElementById('detailChar');
-  const detailPinyinEl = document.getElementById('detailPinyin');
-  const detailMeaningEl = document.getElementById('detailMeaning');
-  const strokeControls = document.getElementById('detailStrokeControls');
-  const strokeContainer = document.getElementById('detailStrokeAnim');
-  detailCharEl.classList.remove('hidden');
-  detailPinyinEl.classList.remove('hidden');
-  detailMeaningEl.classList.remove('hidden');
-  strokeContainer.classList.add('hidden');
-  strokeControls.classList.add('hidden');
-  renderStrokeAnimation(strokeContainer, w, (ok) => {
-    detailCharEl.classList.toggle('hidden', ok);
-    detailPinyinEl.classList.toggle('hidden', ok);
-    detailMeaningEl.classList.toggle('hidden', ok);
-    strokeControls.classList.toggle('hidden', !ok);
-  }, { large: true, meaningText: displayMeaning(w) });
-
-  renderCharBreakdown(
-    document.getElementById('detailBreakdownSection'),
-    document.getElementById('detailBreakdown'),
-    w.c
-  );
-
-  // 3-state Study Status switcher
-  const detailKey = statKey(w.c, w.m);
-  const syncDetailStatus = () => {
-    const cur = deriveWordStatus(w, statusMap);
-    document.querySelectorAll('#detailStatusRow [data-dstatus]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.dstatus === cur);
-      btn.onclick = () => {
-        setWordStatus(detailKey, btn.dataset.dstatus);
-        syncDetailStatus();
-        renderCharBreakdown(
-          document.getElementById('detailBreakdownSection'),
-          document.getElementById('detailBreakdown'),
-          w.c
-        );
-      };
-    });
-  };
-  syncDetailStatus();
-
-  // Personal Memory Note (Mnemonic) editor
-  const noteInput = document.getElementById('detailNoteInput');
-  const noteSave = document.getElementById('detailNoteSaveBtn');
-  const noteClear = document.getElementById('detailNoteClearBtn');
-  const noteStatus = document.getElementById('detailNoteStatus');
-  const syncDetailNote = (justSaved = false) => {
-    const saved = notesMap[detailKey] || '';
-    noteInput.value = saved;
-    noteClear.classList.toggle('hidden', !saved);
-    noteStatus.textContent = justSaved ? 'Saved ✓' : (saved ? 'Shown in Quiz, Flashcards & Reader' : 'Thai or English');
-  };
-  syncDetailNote(false);
-  noteSave.onclick = () => {
-    setWordNote(detailKey, noteInput.value);
-    syncDetailNote(true);
-  };
-  noteClear.onclick = () => {
-    setWordNote(detailKey, '');
-    syncDetailNote(false);
-  };
-
-  renderComponentUsage(
-    document.getElementById('detailUsageSection'),
-    document.getElementById('detailUsage'),
-    w.c
-  );
-
-  // topic and part of speech are attributes of the word rather than progress, so they read as
-  // plain chips under the card instead of taking a labelled row each
-  document.getElementById('detailAttributes').innerHTML =
-    [w.topic, w.pos].filter(Boolean).map(a => `<span class="detail-attribute">${escapeHTML(a)}</span>`).join('');
-
-  // lifetime stats for this word, fetched fresh (not from whatever fields the calling
-  // screen's row happened to carry) so they're always accurate. Each line only appears once
-  // there is something to report — a word nobody has touched yet used to show seven rows of
-  // zeroes and "not studied yet", which is a lot of screen saying nothing happened.
-  const s = getStats(w.c, w.m);
-  const tally = (ok, bad) => {
-    const pct = Math.round(100 * ok / (ok + bad));
-    return `<span class="stat-ok">${ok} ✓</span><span class="stat-bad">${bad} ✗</span><span class="stat-pct">${pct}%</span>`;
-  };
-  const setRow = (rowId, valueId, show, html) => {
-    document.getElementById(rowId).classList.toggle('hidden', !show);
-    if (show) document.getElementById(valueId).innerHTML = html;
-    return show;
-  };
-
-  const srs = getSrs(w.c, w.m);
-  const anyQuiz = setRow('detailQuizRow', 'detailQuizValue',
-    s.correct + s.wrong > 0, tally(s.correct, s.wrong));
-  const anyWriting = setRow('detailWriteRow', 'detailWriteValue',
-    s.writeCorrect + s.writeWrong > 0, tally(s.writeCorrect, s.writeWrong));
-  const anyMemory = setRow('detailMemoryRow', 'detailMemoryValue',
-    !!srs, srs ? `${srsBadgeHTML(srs.intervalIndex)}<span class="stat-due">${formatSrsDue(srs.nextReviewAt)}</span>` : '');
-  document.getElementById('detailStats').classList.toggle('hidden', !anyQuiz && !anyWriting && !anyMemory);
-}
 
 document.querySelectorAll('#bottomNav .bottom-nav-btn[data-nav], #sidebarNav .sidebar-nav-btn[data-nav]').forEach((btn) => {
   btn.onclick = () => showScreen(btn.dataset.nav);
@@ -2289,30 +1397,17 @@ document.getElementById('settingsModalCard').onclick = (e) => e.stopPropagation(
 // onRender re-renders whichever screen the toggle was clicked from
 function setWordListView(mode, onRender){
   prefs.setWordListView(mode);
-  wordListRenderLimit = WORD_LIST_PAGE_SIZE;
-  progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
+  decksCtrl.resetListRenderLimit();
+  progressCtrl.resetTabRenderLimit();
   onRender();
 }
 [
-  ['wordViewListBtn', 'wordViewGridBtn', renderList],
-  ['progressTabViewListBtn', 'progressTabViewGridBtn', renderProgressTab],
-  ['familyViewListBtn', 'familyViewGridBtn', renderComponentFamily],
+  ['wordViewListBtn', 'wordViewGridBtn', () => decksCtrl.renderList()],
+  ['progressTabViewListBtn', 'progressTabViewGridBtn', () => progressCtrl.renderProgressTab()],
+  ['familyViewListBtn', 'familyViewGridBtn', () => progressCtrl.renderComponentFamily()],
 ].forEach(([listId, gridId, onRender]) => {
   document.getElementById(listId).onclick = () => setWordListView('list', onRender);
   document.getElementById(gridId).onclick = () => setWordListView('grid', onRender);
-});
-document.querySelectorAll('#progressViewSwitch [data-pview]').forEach((btn) => {
-  btn.onclick = () => {
-    activeProgressView = btn.dataset.pview;
-    renderProgress();
-  };
-});
-document.querySelectorAll('#progressTabsRow [data-ptab]').forEach((btn) => {
-  btn.onclick = () => {
-    activeProgressTab = btn.dataset.ptab;
-    progressTabRenderLimit = WORD_LIST_PAGE_SIZE;
-    renderProgressTab();
-  };
 });
 document.getElementById('openChapterProgressBtn').onclick = () => {
   closeSettingsModal();
@@ -2343,12 +1438,6 @@ document.addEventListener('keydown', (e) => {
 });
 document.getElementById('wordDetailBackBtn').onclick = charNavBack;
 document.getElementById('componentFamilyBackBtn').onclick = charNavBack;
-document.getElementById('detailStrokeReplayBtn').onclick = () => {
-  const c = document.getElementById('detailStrokeAnim');
-  if (c._word) renderStrokeAnimation(c, c._word, undefined, c._animOpts);
-};
-document.getElementById('detailSpeed1xBtn').onclick = () => setStrokeAnimSpeed(1);
-document.getElementById('detailSpeed2xBtn').onclick = () => setStrokeAnimSpeed(2);
 document.querySelectorAll('#themeModeRow [data-theme-mode]').forEach((btn) => {
   btn.onclick = () => prefs.setThemeMode(btn.dataset.themeMode);
 });
@@ -2356,14 +1445,14 @@ document.querySelectorAll('#dailyGoalRow [data-goal]').forEach((btn) => {
   btn.onclick = () => {
     prefs.setDailyGoal(btn.dataset.goal);
     renderHomeActionCard();
-    renderWeeklyActivityChart();
+    progressCtrl.renderWeeklyActivityChart();
   };
 });
 const dailyGoalCustomInput = document.getElementById('dailyGoalCustomInput');
 dailyGoalCustomInput.onchange = (e) => {
   prefs.setDailyGoal(e.target.value);
   renderHomeActionCard();
-  renderWeeklyActivityChart();
+  progressCtrl.renderWeeklyActivityChart();
 };
 document.querySelectorAll('#paletteRow .mode-switch-btn').forEach((btn) => {
   btn.onclick = () => prefs.setPalette(btn.dataset.palette);
@@ -2424,13 +1513,13 @@ function displayMeaning(w){
   return getDisplayMeaning(w, prefs.state.meaningLang);
 }
 function refreshActiveScreenForLanguage(){
-  if (screen === 'wordDecks') renderList();
-  else if (screen === 'wordDetail') renderWordDetail();
+  if (screen === 'wordDecks') decksCtrl.renderList();
+  else if (screen === 'wordDetail') decksCtrl.renderWordDetail();
   else if (screen === 'flashcards') flashcardsCtrl.render();
-  else if (screen === 'myProgress') renderProgress();
+  else if (screen === 'myProgress') progressCtrl.renderProgress();
   else if (screen === 'reader' && readerCtrl) readerCtrl.render();
   else if (screen === 'results') quizCtrl.renderResults();
-  else if (screen === 'componentFamily') renderComponentFamily();
+  else if (screen === 'componentFamily') progressCtrl.renderComponentFamily();
   else if (screen === 'quiz') quizCtrl.refreshForLanguage();
 }
 document.querySelectorAll('#listenStyleRow [data-listen-style]').forEach((btn) => {
@@ -2493,8 +1582,8 @@ function applyBackupPayload(data){
   clearRoundState();
   saveSession();
   migrateRenamedKeys();
-  renderList();
-  renderListFilterOptions();
+  decksCtrl.renderList();
+  decksCtrl.renderListFilterOptions();
   renderTagOptions();
   renderRoundSizeOptions();
   updateHomePoolCount();
@@ -2623,6 +1712,94 @@ const flashcardsCtrl = createFlashcardsController({
   recordActivity,
   showScreen,
 });
+const progressCtrl = createProgressController({
+  pageSize: WORD_LIST_PAGE_SIZE,
+  getCombinedPool: combinedPool,
+  getStatusMap: () => statusMap,
+  getStatsMap: () => statsMap,
+  getActivityMap: () => activityMap,
+  getPrefsState: () => prefs.state,
+  getManualKnownComponents: () => manualKnownComponents,
+  getKnownComponentSet,
+  toggleKnownComponent,
+  getFamilyComponent: () => familyComponent,
+  charNavBack,
+  todayDateKey,
+  primaryTag,
+  badgeHTML,
+  displayMeaning,
+  chapterTaggedListTags,
+  renderTagFilterRow,
+  applyWordListView,
+  renderListOrGrid,
+  sortWordsByPinyin,
+  bindRowActivation,
+  buildWordRow,
+  buildComponentUsage,
+  showWordDetail,
+  clearWordStat,
+  clearWordSrs,
+  clearWordWriting,
+  saveStats,
+  saveStatusMap,
+  renderCharGrid: () => charGridCtrl.render(),
+  startFlashcards: (pool, opts) => flashcardsCtrl.start(pool, opts),
+  startPracticeRound,
+});
+const decksCtrl = createDecksController({
+  pageSize: WORD_LIST_PAGE_SIZE,
+  topics: TOPICS,
+  posList: POS_LIST,
+  getBuiltinLists: () => BUILTIN_LISTS,
+  getBasePool: basePool,
+  getCombinedPool: combinedPool,
+  getCustomWords: () => words,
+  getStatusMap: () => statusMap,
+  getNotesMap: () => notesMap,
+  getPrefsState: () => prefs.state,
+  getDetailWord: () => detailWord,
+  getStats,
+  getSrs,
+  setWordStatus,
+  setWordNote,
+  displayMeaning,
+  badgeHTML,
+  primaryTag,
+  tintOf,
+  tagClass,
+  tagHue,
+  sortListTags,
+  appendTagRowBreak,
+  renderTopicChipFilter,
+  sortWordsByPinyin,
+  bindRowActivation,
+  renderWordGrid,
+  renderCharBreakdown,
+  renderComponentUsage,
+  showWordDetail,
+  showScreen,
+  upsertCustomWord: ({ c, p, m, tag, topic, pos }) => {
+    const existing = words.find((w) => w.c === c && w.m === m);
+    if (existing) {
+      if (!existing.tags.includes(tag)) existing.tags.push(tag);
+      if (topic) existing.topic = topic;
+      if (pos) existing.pos = pos;
+    } else {
+      words.push({ c, p, m, tags: [tag], topic, pos });
+    }
+    saveWords();
+  },
+  deleteCustomWordAt: (idx) => {
+    if (idx >= 0 && idx < words.length) {
+      words.splice(idx, 1);
+      saveWords();
+    }
+  },
+  onCustomWordsChanged: () => {
+    renderTagOptions();
+    renderRoundSizeOptions();
+  },
+});
 const charGridCtrl = createCharGridController({
   getCombinedPool: combinedPool,
   getStatusMap: () => statusMap,
@@ -2650,8 +1827,8 @@ const readerCtrl = createReaderController({
     const existing = words.find((w) => w.c === c && w.m === m);
     if (!existing) words.push({ c, p, m, tags: tags && tags.length ? tags : ['untagged'] });
     saveWords();
-    renderList();
-    renderListFilterOptions();
+    decksCtrl.renderList();
+    decksCtrl.renderListFilterOptions();
     renderTagOptions();
   },
   startFlashcards: (pool, from, mode) => flashcardsCtrl.start(pool, { from, mode }),
@@ -2737,13 +1914,13 @@ function applyCloudMergedPayload(data){
     saveSavedArticles();
     if (isPlainObject(data.settings)) prefs.applyBackupSettings(data.settings);
     migrateRenamedKeys();
-    renderList();
-    renderListFilterOptions();
+    decksCtrl.renderList();
+    decksCtrl.renderListFilterOptions();
     renderTagOptions();
     renderRoundSizeOptions();
     updateHomePoolCount();
     renderHomeActionCard();
-    if (screen === 'myProgress') renderProgress();
+    if (screen === 'myProgress') progressCtrl.renderProgress();
     else if (screen === 'reader' && readerCtrl) readerCtrl.render();
     else if (screen === 'learningHome') renderLearningHome();
   } finally {

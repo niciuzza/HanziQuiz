@@ -21,6 +21,8 @@ const CORE_ASSETS = [
   './js/quiz-logic.js',
   './js/quiz-ui.js',
   './js/flashcards-ui.js',
+  './js/progress-ui.js',
+  './js/decks-ui.js',
   './js/backup.js',
   './js/activity.js',
   './js/writing.js',
