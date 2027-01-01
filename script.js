@@ -701,10 +701,25 @@ function countWordsByTag(){
   });
   return counts;
 }
+function updateTotalVocabBadges(){
+  const pool = basePool();
+  const totalWords = pool.length;
+  const deckCount = Object.keys(getAllDecks()).length;
+  const wordsText = `${totalWords.toLocaleString()} words`;
+  const decksMeta = document.getElementById('decksTotalMeta');
+  if (decksMeta) {
+    decksMeta.textContent = `${wordsText} across ${deckCount} decks · `;
+  }
+  const verBtn = document.getElementById('appVersionBtn');
+  if (verBtn) {
+    verBtn.textContent = `HanZiFox · Build ${APP_BUILD} · ${wordsText}`;
+  }
+}
 function renderTagOptions(){
   const tags = sortListTags(new Set(basePool().flatMap(w => w.tags)));
   document.getElementById('tagOptions').innerHTML = tags.map(t => `<option value="${escapeHTML(t)}">`).join('');
   renderTagRow('tagFilterRow', tags);
+  updateTotalVocabBadges();
 }
 function renderTagRow(containerId, tags){
   const filterRow = document.getElementById(containerId);
@@ -1660,9 +1675,10 @@ document.querySelectorAll('#meaningLangRow .mode-switch-btn').forEach((btn) => {
 });
 prefs.setupHanziFontMenu('qFontBtn', 'qFontMenu');
 prefs.setupHanziFontMenu('flashcardFontBtn', 'flashcardFontMenu');
-document.getElementById('appVersionBtn').textContent = `HanZiFox · Build ${APP_BUILD}`;
 document.getElementById('appVersionBtn').onclick = () => {
-  alert(`HanZiFox\nBuild ${APP_BUILD}\n\nWord lists:\nHSK1-6 — official HSK 3.0 vocabulary lists\nES1/ES2 — Easy Steps to Chinese 1/2 (textbooks)`);
+  const totalWords = basePool().length;
+  const deckCount = Object.keys(getAllDecks()).length;
+  alert(`HanZiFox\nBuild ${APP_BUILD}\n${totalWords.toLocaleString()} unique words across ${deckCount} decks\n\nWord lists:\nHSK1-6 — official HSK 3.0 vocabulary lists\nES1/ES2 — Easy Steps to Chinese 1/2 (textbooks)`);
 };
 /* ---------- backup: export & import progress + custom words as JSON ---------- */
 function buildBackupPayload(){
