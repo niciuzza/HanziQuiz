@@ -12,6 +12,7 @@ import { speak } from './speech.js';
 import { playCorrectSfx, playComboSfx, playSoftMissSfx, playCompleteSfx } from './sfx.js';
 import { knownPartsForWord } from './learning.js';
 import { replayAnim, spawnConfettiBurst, spawnFloatingScore } from './motion.js';
+import { renderExampleCards } from './examples.js';
 
 const HSK_LEVEL_ORDER = ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6'];
 
@@ -136,6 +137,15 @@ export function createQuizController(deps){
     const feedback = document.getElementById('feedback');
     feedback.textContent = '';
     feedback.className = 'feedback';
+    const quizExBox = document.getElementById('quizExampleBox');
+    if (quizExBox) { quizExBox.innerHTML = ''; quizExBox.classList.add('hidden'); }
+    const quizExBtn = document.getElementById('quizExampleBtn');
+    if (quizExBtn) {
+      quizExBtn.classList.add('hidden');
+      quizExBtn.classList.remove('is-active');
+      quizExBtn.setAttribute('aria-expanded', 'false');
+      quizExBtn.onclick = null;
+    }
     document.getElementById('quizRevealActions').classList.add('hidden');
     document.getElementById('quizMetaList').classList.add('hidden');
     const quizNextBtn = document.getElementById('quizNextBtn');
@@ -302,6 +312,33 @@ export function createQuizController(deps){
         </div>
       `).join('');
       feedback.className = 'feedback revealed';
+      const quizExBtn = document.getElementById('quizExampleBtn');
+      const quizExBox = document.getElementById('quizExampleBox');
+      if (quizExBtn && quizExBox && deps.getExamplesForWord) {
+        const examples = deps.getExamplesForWord(word, { limit: 2 });
+        quizExBox.innerHTML = '';
+        quizExBox.classList.add('hidden');
+        quizExBtn.classList.toggle('hidden', examples.length === 0);
+        quizExBtn.classList.remove('is-active');
+        quizExBtn.setAttribute('aria-expanded', 'false');
+        quizExBtn.onclick = (e) => {
+          e.stopPropagation();
+          cancelAutoAdvance();
+          const opening = quizExBox.classList.contains('hidden');
+          if (opening) {
+            renderExampleCards(quizExBox, examples, {
+              wordChar: word.c,
+              meaningLang: deps.getPrefsState().meaningLang,
+              compact: true,
+              onSpeak: (text) => { cancelAutoAdvance(); speak(text); },
+            });
+          } else {
+            quizExBox.classList.add('hidden');
+          }
+          quizExBtn.classList.toggle('is-active', opening);
+          quizExBtn.setAttribute('aria-expanded', String(opening));
+        };
+      }
       document.getElementById('quizMetaList').innerHTML = requiredWords.map((w) => `
         <div class="detail-meta-row"><span class="detail-meta-label">${isMultiSense ? escapeHTML(spacedPinyin(w.p)) + ' — Topic' : 'Topic'}</span><span class="detail-meta-value">${escapeHTML(w.topic) || '—'}</span></div>
         <div class="detail-meta-row"><span class="detail-meta-label">${isMultiSense ? escapeHTML(spacedPinyin(w.p)) + ' — Part of speech' : 'Part of speech'}</span><span class="detail-meta-value">${escapeHTML(w.pos) || '—'}</span></div>
@@ -511,6 +548,16 @@ export function createQuizController(deps){
     document.querySelectorAll('#feedback .feedback-meaning').forEach((el, idx) => {
       if (currentQuizRequiredWords[idx]) el.textContent = deps.displayMeaning(currentQuizRequiredWords[idx]);
     });
+    const quizExBox = document.getElementById('quizExampleBox');
+    if (quizExBox && !quizExBox.classList.contains('hidden') && currentQuizWord && deps.getExamplesForWord) {
+      const examples = deps.getExamplesForWord(currentQuizWord, { limit: 2 });
+      renderExampleCards(quizExBox, examples, {
+        wordChar: currentQuizWord.c,
+        meaningLang: deps.getPrefsState().meaningLang,
+        compact: true,
+        onSpeak: (text) => { cancelAutoAdvance(); speak(text); },
+      });
+    }
   }
 
   function handleKeydown(e){

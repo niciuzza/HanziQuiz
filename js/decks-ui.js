@@ -9,6 +9,7 @@ import { renderStrokeAnimation, setStrokeAnimSpeed } from './writing.js';
 import { speak } from './speech.js';
 import { deriveWordStatus } from './learning.js';
 import { getThaiMeaning } from './i18n-th.js';
+import { renderExampleCards } from './examples.js';
 
 const BUILTIN_ADD_LISTS = ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6', 'ES1', 'ES2'];
 
@@ -359,6 +360,19 @@ export function createDecksController(deps){
       deps.setWordNote(detailKey, '');
       syncDetailNote(false);
     };
+
+    const exSection = document.getElementById('detailExamplesSection');
+    const exList = document.getElementById('detailExamplesList');
+    if (exSection && exList && deps.getExamplesForWord) {
+      const examples = deps.getExamplesForWord(w, { limit: 2 });
+      const shown = renderExampleCards(exList, examples, {
+        wordChar: w.c,
+        meaningLang: deps.getPrefsState().meaningLang,
+        compact: false,
+        onSpeak: (text) => speak(text),
+      });
+      exSection.classList.toggle('hidden', !shown);
+    }
 
     deps.renderComponentUsage(
       document.getElementById('detailUsageSection'),

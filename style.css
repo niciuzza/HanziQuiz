@@ -5216,7 +5216,8 @@ body :is(
   .reader-plain-tok,
   .reader-card-snippet,
   .chapter-card-preview,
-  .hanzi-input
+  .hanzi-input,
+  .example-zh
 ){
   font-family:var(--hanzi-font, 'Noto Serif SC', serif);
 }
@@ -5225,7 +5226,8 @@ body.hanzi-font-hand :is(
   .reader-plain-tok,
   .reader-card-snippet,
   .chapter-card-preview,
-  .hanzi-input
+  .hanzi-input,
+  .example-zh
 ){
   font-weight:400;
 }
@@ -5296,6 +5298,106 @@ body.hanzi-font-hand :is(
 @media (max-width:480px){
   .pwa-update-banner{ flex-wrap:wrap; }
   .pwa-update-actions{ width:100%; justify-content:flex-end; }
+}
+
+/* =====================================================================
+   Build 177 — Hybrid Example Sentences (Word Detail, Quiz & Flashcards)
+   ===================================================================== */
+.detail-examples-section{
+  margin-bottom:18px;
+}
+.detail-examples-list{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.inline-example-box{
+  width:100%;
+  margin-top:10px;
+  text-align:left;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.inline-reveal-pills{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+}
+.quiz-detail-btn.is-active,
+.inline-note-trigger.is-active{
+  border-color:var(--accent-solid);
+  background:var(--peach-soft);
+  color:var(--accent-text);
+}
+.example-card{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px;
+  padding:11px 13px;
+  border-radius:14px;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+}
+.example-card.is-compact{
+  padding:9px 11px;
+  border-radius:12px;
+  background:color-mix(in srgb, var(--surface-2) 82%, transparent);
+}
+.example-card-body{
+  min-width:0;
+  flex:1;
+}
+.example-zh{
+  font-size:17px;
+  font-weight:500;
+  line-height:1.45;
+  color:var(--text-primary);
+  word-break:break-word;
+}
+.example-card.is-compact .example-zh{
+  font-size:15.5px;
+}
+.example-hl{
+  background:var(--peach-soft);
+  color:var(--accent-text);
+  padding:0 3px;
+  border-radius:5px;
+  font-weight:700;
+}
+.example-py{
+  margin-top:2px;
+  font-size:12px;
+  font-weight:600;
+  color:var(--accent-text);
+  line-height:1.35;
+}
+.example-tr{
+  margin-top:2px;
+  font-size:12.5px;
+  color:var(--text-secondary);
+  line-height:1.4;
+}
+.example-speak-btn{
+  width:32px;
+  height:32px;
+  padding:0;
+  border-radius:10px;
+  border:1px solid var(--border);
+  background:var(--surface-1);
+  color:var(--text-secondary);
+  font-size:14px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:none;
+}
+.example-speak-btn:hover{
+  border-color:var(--accent-solid);
+  color:var(--accent-text);
 }
 
 @media (prefers-reduced-motion: reduce){

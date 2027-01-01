@@ -29,6 +29,7 @@ import { createQuizController } from './js/quiz-ui.js';
 import { createFlashcardsController } from './js/flashcards-ui.js';
 import { createProgressController } from './js/progress-ui.js';
 import { createDecksController } from './js/decks-ui.js';
+import { createExampleFinder } from './js/examples.js';
 import { getDisplayMeaning } from './js/i18n-th.js';
 import { replayAnim, bindInteractiveFoxes } from './js/motion.js';
 import { createCloudSyncController } from './js/cloud-sync.js';
@@ -1656,6 +1657,10 @@ document.getElementById('checkUpdateBtn').onclick = async () => {
 };
 
 /* ---------- Quiz, Character Grid & Interactive Reader controllers ---------- */
+const exampleFinder = createExampleFinder({
+  getCombinedPool: combinedPool,
+  getSavedArticles: () => savedArticles,
+});
 const quizCtrl = createQuizController({
   getBuiltinLists: () => BUILTIN_LISTS,
   getActiveTags: () => activeTags,
@@ -1672,6 +1677,7 @@ const quizCtrl = createQuizController({
   getPrefsState: () => prefs.state,
   getNotesMap: () => notesMap,
   getKnownComponentSet,
+  getExamplesForWord: exampleFinder.getExamplesForWord,
   displayMeaning,
   badgeHTML,
   tintOf,
@@ -1703,6 +1709,7 @@ const flashcardsCtrl = createFlashcardsController({
   getScreen: () => screen,
   getPrefs: () => prefs,
   getNotesMap: () => notesMap,
+  getExamplesForWord: exampleFinder.getExamplesForWord,
   setWordNote,
   displayMeaning,
   badgeHTML,
@@ -1758,6 +1765,7 @@ const decksCtrl = createDecksController({
   getNotesMap: () => notesMap,
   getPrefsState: () => prefs.state,
   getDetailWord: () => detailWord,
+  getExamplesForWord: exampleFinder.getExamplesForWord,
   getStats,
   getSrs,
   setWordStatus,

@@ -23,6 +23,8 @@ const CORE_ASSETS = [
   './js/flashcards-ui.js',
   './js/progress-ui.js',
   './js/decks-ui.js',
+  './js/examples.js',
+  './js/examples/index.js',
   './js/backup.js',
   './js/activity.js',
   './js/writing.js',
@@ -91,7 +93,15 @@ const CORE_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        CORE_ASSETS.map((url) =>
+          fetch(new Request(url, { cache: 'no-cache' })).then((res) => {
+            if (res && res.ok) return cache.put(url, res);
+          })
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -119,7 +129,7 @@ self.addEventListener('fetch', (event) => {
   // when there's no network, so the app shell + vocabulary data still work fully offline
   if (url.origin === self.location.origin) {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: 'no-cache' })
         .then((response) => {
           if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();

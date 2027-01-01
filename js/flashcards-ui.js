@@ -11,6 +11,7 @@ import {
 import { speak } from './speech.js';
 import { playCorrectSfx, playSoftMissSfx, playFlipSfx, playCompleteSfx } from './sfx.js';
 import { replayAnim, spawnConfettiBurst } from './motion.js';
+import { renderExampleCards } from './examples.js';
 
 export function createFlashcardsController(deps){
   let flashcardPool = [];
@@ -229,6 +230,32 @@ export function createFlashcardsController(deps){
       document.getElementById('flashcardRevealInfo').classList.toggle('hidden', !flashcardRevealed);
       document.getElementById('flashcardFlipCta').classList.toggle('hidden', flashcardRevealed);
       if (flashcardRevealed) {
+        const fcExBtn = document.getElementById('flashcardExampleBtn');
+        const fcExBox = document.getElementById('flashcardExampleBox');
+        if (fcExBtn && fcExBox && deps.getExamplesForWord) {
+          const examples = deps.getExamplesForWord(w, { limit: 2 });
+          fcExBox.innerHTML = '';
+          fcExBox.classList.add('hidden');
+          fcExBtn.classList.toggle('hidden', examples.length === 0);
+          fcExBtn.classList.remove('is-active');
+          fcExBtn.setAttribute('aria-expanded', 'false');
+          fcExBtn.onclick = (e) => {
+            e.stopPropagation();
+            const opening = fcExBox.classList.contains('hidden');
+            if (opening) {
+              renderExampleCards(fcExBox, examples, {
+                wordChar: w.c,
+                meaningLang: deps.getPrefs().state.meaningLang,
+                compact: true,
+                onSpeak: (text) => speak(text),
+              });
+            } else {
+              fcExBox.classList.add('hidden');
+            }
+            fcExBtn.classList.toggle('is-active', opening);
+            fcExBtn.setAttribute('aria-expanded', String(opening));
+          };
+        }
         deps.renderKnownPartsStrip('flashcardKnownParts', w.c);
         const fcKey = statKey(w.c, w.m);
         const notesMap = deps.getNotesMap();
