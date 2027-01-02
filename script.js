@@ -599,15 +599,6 @@ function loadWords(){
   } catch (e) {
     words = [];
   }
-  const privRows = buildPrivateDeckRows(privateDecks, typeof VOCAB !== 'undefined' ? VOCAB : null);
-  Object.entries(privRows).forEach(([tag, list]) => {
-    list.forEach(([c, p, m, pos, topic, chapter]) => {
-      const k = statKey(c, m);
-      if (!map.has(k)) map.set(k, { key: k, c, p, m, tags: new Set(), pos: pos || null, topic: topic || null, chapters: {} });
-      if (chapter) map.get(k).chapters[tag] = chapter;
-      map.get(k).tags.add(tag);
-    });
-  });
   words.forEach(w => { if (!w.tags) w.tags = [w.tag || 'untagged']; });
   invalidateBasePool();
   decksCtrl.renderList();
@@ -717,6 +708,15 @@ function updateTotalVocabBadges(){
 }
 function renderTagOptions(){
   const tags = sortListTags(new Set(basePool().flatMap(w => w.tags)));
+  let tagsChanged = false;
+  activeTags.forEach(t => {
+    if (!tags.includes(t)) { activeTags.delete(t); tagsChanged = true; }
+  });
+  if (activeTags.size === 0 && tags.length > 0) {
+    activeTags.add(tags.includes('HSK1') ? 'HSK1' : tags[0]);
+    tagsChanged = true;
+  }
+  if (tagsChanged) saveSession();
   document.getElementById('tagOptions').innerHTML = tags.map(t => `<option value="${escapeHTML(t)}">`).join('');
   renderTagRow('tagFilterRow', tags);
   updateTotalVocabBadges();
@@ -958,7 +958,9 @@ function chapterTaggedListTags(){
 }
 const CHAPTER_DECK_ORDER = ['ES1', 'ES2', 'HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6'];
 function getChapterDeckOrder(){
-  const extras = Object.keys(privateDecks).filter((t) => !CHAPTER_DECK_ORDER.includes(t)).sort();
+  const extras = Object.keys(privateDecks)
+    .filter((t) => !CHAPTER_DECK_ORDER.includes(t))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   return [...CHAPTER_DECK_ORDER, ...extras];
 }
 function effectiveLearningChapters(){

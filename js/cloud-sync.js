@@ -35,6 +35,8 @@ export function createCloudSyncController(deps){
   let debounceTimer = null;
   let isSyncing = false;
   let initialized = false;
+  let sdkPromise = null;
+  let authListenerAttached = false;
 
   function emit(){
     if (typeof deps.onStatusChange === 'function') {
@@ -67,24 +69,30 @@ export function createCloudSyncController(deps){
       emit();
       return false;
     }
-    try {
-      const base = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VER}`;
-      const [appMod, authMod, fsMod] = await Promise.all([
-        import(`${base}/firebase-app.js`),
-        import(`${base}/firebase-auth.js`),
-        import(`${base}/firebase-firestore.js`),
-      ]);
-      sdk = { appMod, authMod, fsMod };
-      app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
-      auth = authMod.getAuth(app);
-      db = fsMod.getFirestore(app);
-      return true;
-    } catch (err) {
-      syncState = 'error';
-      statusNote = 'Could not load Firebase SDK (check internet connection).';
-      emit();
-      return false;
-    }
+    if (sdkPromise) return sdkPromise;
+    sdkPromise = (async () => {
+      try {
+        const base = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VER}`;
+        const [appMod, authMod, fsMod] = await Promise.all([
+          import(`${base}/firebase-app.js`),
+          import(`${base}/firebase-auth.js`),
+          import(`${base}/firebase-firestore.js`),
+        ]);
+        sdk = { appMod, authMod, fsMod };
+        app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
+        auth = authMod.getAuth(app);
+        db = fsMod.getFirestore(app);
+        return true;
+      } catch (err) {
+        syncState = 'error';
+        statusNote = 'Could not load Firebase SDK (check internet connection).';
+        emit();
+        return false;
+      } finally {
+        sdkPromise = null;
+      }
+    })();
+    return sdkPromise;
   }
 
   function userDocRef(uid){
@@ -171,7 +179,7 @@ export function createCloudSyncController(deps){
     window.addEventListener('online', () => {
       if (currentUser && readKey(SYNC_DIRTY_KEY) === '1') {
         syncNow({ forcePull: true });
-      } else if (!auth) {
+      } else if (!authListenerAttached) {
         connectAuthListener();
       }
     });
@@ -190,6 +198,25 @@ export function createCloudSyncController(deps){
     await connectAuthListener();
   }
 
+  function attachAuthListener(){
+    if (authListenerAttached || !sdk || !auth) return;
+    authListenerAttached = true;
+    sdk.authMod.onAuthStateChanged(auth, async (user) => {
+      currentUser = user || null;
+      if (currentUser) {
+        await syncNow({ forcePull: true });
+      } else {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+        if (syncState !== 'connecting') {
+          syncState = 'signed-out';
+          statusNote = '';
+          emit();
+        }
+      }
+    });
+  }
+
   async function connectAuthListener(){
     const ready = await ensureSdk();
     if (!ready) return;
@@ -203,18 +230,7 @@ export function createCloudSyncController(deps){
       emit();
     }
 
-    sdk.authMod.onAuthStateChanged(auth, async (user) => {
-      currentUser = user || null;
-      if (currentUser) {
-        await syncNow({ forcePull: true });
-      } else {
-        clearTimeout(debounceTimer);
-        debounceTimer = null;
-        syncState = 'signed-out';
-        statusNote = '';
-        emit();
-      }
-    });
+    attachAuthListener();
   }
 
   async function signInWithGoogle(){
@@ -236,6 +252,7 @@ export function createCloudSyncController(deps){
 
     const ready = await ensureSdk();
     if (!ready) return { ok: false };
+    attachAuthListener();
 
     const provider = new sdk.authMod.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
